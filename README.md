@@ -97,15 +97,30 @@ xdg-open http://127.0.0.1:8000
 
 ---
 
-## Connect to Claude or ChatGPT
+## Connect to Antigravity, Claude, or ChatGPT
 
 ### 1. Inside the Browser UI (`index.html`)
 Edit `.env` to pick your LLM brain for **Roast this replay**:
 - **ChatGPT (OpenAI):** set `LLM_API_KEY=sk-...` (or `OPENAI_API_KEY`) and `LLM_MODEL=gpt-4o-mini` (or `gpt-4o`).
 - **Claude (Anthropic native API):** set `ANTHROPIC_API_KEY=sk-ant-...` and optionally `LLM_MODEL=claude-sonnet-4-20250514` (`agent.py` automatically speaks Anthropic's `/v1/messages` tool-use API).
 
-### 2. Connect Your Live `/mcp` Tools Directly Into Claude or ChatGPT
+### 2. Connect Your Live `/mcp` Tools Directly Into Antigravity, Claude, or ChatGPT
 `server.py` mounts all 3 MCP tools over **Streamable HTTP** at `http://127.0.0.1:8000/mcp`, sharing the exact same in-memory `sessions` (`s_01`, ...) and `runs` (`r_01`, ...) as the browser sandbox.
+
+- **Google Antigravity (`~/.gemini/config/mcp_config.json`):**
+  1. Start the local server: `.venv/bin/uvicorn server:app --host 127.0.0.1 --port 8000 --reload`
+  2. Add `kalman-sandbox` to `~/.gemini/config/mcp_config.json` (or inside a plugin's `mcp_config.json`):
+     ```json
+     {
+       "mcpServers": {
+         "kalman-sandbox": {
+           "url": "http://127.0.0.1:8000/mcp"
+         }
+       }
+     }
+     ```
+  3. Verify discovery in Antigravity via **Additional Options (`...`) > MCP Servers** — you'll see `run_kalman_replay`, `inspect_jukes`, and `compare_qr_settings`.
+  4. Play and save a replay in `http://127.0.0.1:8000` (`s_01`), then prompt Antigravity: *"Inspect `s_01` with kalman-sandbox, separate my jukes from glitches, and tune Q and R."*
 
 - **Claude Code (1 command):**
   ```bash
