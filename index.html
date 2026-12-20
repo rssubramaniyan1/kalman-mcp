@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kalman Physics Sandbox · Aura Reply</title>
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --surface: #ffffff;
+      --surface-muted: #faf8f4;
+      --border: #e3dfd6;
+      --border-strong: #cfc9bc;
+      --ink: #1a1917;
+      --ink-secondary: #68645c;
+      --ink-faint: #9a958b;
+      --cobalt: #1d4ed8;
+      --cobalt-soft: rgba(29, 78, 216, 0.09);
+      --aura: #5b4dd6;
+      --aura-soft: rgba(91, 77, 214, 0.08);
+      --aura-border: rgba(91, 77, 214, 0.28);
+      --terracotta: #c85636;
+      --teal: #0f766e;
+      --error: #b42318;
+      --error-bg: #fef3f2;
+      --ok: #067647;
+      --ok-bg: #ecfdf3;
+      --font-serif: Georgia, "Iowan Old Style", "Times New Roman", serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 18px 24px 22px;
+      gap: 16px;
+    }
+
+    /* Masthead */
+    header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--ink-secondary);
+    }
+
+    .status-badges {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+    }
+
+    .badge.session {
+      border-color: #d7d2c6;
+      color: var(--ink);
+      background: var(--surface-muted);
+    }
+
+    .badge.run {
+      border-color: rgba(29, 78, 216, 0.28);
+      color: var(--cobalt);
+      background: var(--cobalt-soft);
+    }
+
+    .badge.ok {
+      border-color: rgba(6, 118, 71, 0.25);
+      color: var(--ok);
+      background: var(--ok-bg);
+    }
+
+    .badge.err {
+      border-color: rgba(180, 35, 24, 0.25);
+      color: var(--error);
+      background: var(--error-bg);
+    }
+
+    /* Two-pane layout */
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(360px, 0.85fr);
+      gap: 20px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    @media (max-width: 980px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    /* Left Pane: Sandbox */
+    .canvas-stage {
+      position: relative;
+      flex: 1;
+      min-height: 430px;
+      background: #fcfbf8;
+      border-bottom: 1px solid var(--border);
+      cursor: crosshair;
+      user-select: none;
+    }
+
+    #sandbox {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .canvas-overlay-top {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      gap: 10px;
+    }
+
+    .legend {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 6px 10px;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(4px);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .swatch.true-dot { background: var(--ink); }
+    .swatch.meas-dot { background: rgba(200, 86, 54, 0.65); }
+    .swatch.kf-dot { background: var(--cobalt); }
+    .swatch.cov-ring {
+      background: var(--cobalt-soft);
+      border: 1.5px solid rgba(29, 78, 216, 0.6);
+    }
+    .swatch.pred-line {
+      width: 14px;
+      height: 0;
+      border-radius: 0;
+      border-top: 2px dashed var(--teal);
+    }
+
+    .rec-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 10px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .rec-pill.recording {
+      border-color: rgba(200, 86, 54, 0.45);
+      color: var(--terracotta);
+      background: #fff7f5;
+    }
+
+    .rec-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ink-faint);
+    }
+
+    .rec-pill.recording .rec-dot {
+      background: var(--terracotta);
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+
+    .canvas-hint {
+      position: absolute;
+      bottom: 10px;
+      left: 14px;
+      font-size: 11.5px;
+      color: var(--ink-faint);
+      pointer-events: none;
+    }
+
+    /* Controls below canvas */
+    .controls-panel {
+      padding: 16px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--surface);
+    }
+
+    .sliders-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    @media (max-width: 640px) {
+      .sliders-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 12.5px;
+    }
+
+    .slider-label {
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .slider-sub {
+      color: var(--ink-faint);
+      font-size: 11px;
+      margin-left: 4px;
+      font-weight: 400;
+    }
+
+    .slider-val {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--cobalt);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--border);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--ink);
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px var(--ink);
+      cursor: pointer;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--ink);
+      border: 2px solid #fff;
+      box-shadow: 0 0 0 1px var(--ink);
+      cursor: pointer;
+    }
+
+    .actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 8px 13px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--surface-muted);
+      border-color: var(--ink-secondary);
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #ffffff;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: #2f2d2a;
+      border-color: #2f2d2a;
+    }
+
+    button.record-active {
+      background: #fff5f2;
+      border-color: var(--terracotta);
+      color: var(--terracotta);
+    }
+
+    button.subtle-link {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 12px;
+      padding: 4px 6px;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    button.subtle-link:hover:not(:disabled) {
+      background: transparent;
+      color: var(--ink);
+    }
+
+    .replay-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 5px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .replay-strip code {
+      font-family: var(--font-mono);
+      color: var(--ink);
+      font-size: 11.5px;
+    }
+
+    /* Right Pane: Coach & Activity Panel */
+    .coach-header {
+      padding: 14px 18px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .coach-header h2 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .coach-header span {
+      font-size: 12px;
+      color: var(--ink-faint);
+    }
+
+    .coach-feed {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-height: 360px;
+      max-height: calc(100vh - 210px);
+    }
+
+    .empty-state {
+      margin: auto 0;
+      padding: 20px 8px;
+      color: var(--ink-secondary);
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+
+    .empty-state h3 {
+      margin: 0 0 8px;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .empty-state ol {
+      margin: 10px 0 0;
+      padding-left: 18px;
+    }
+
+    .empty-state li {
+      margin-bottom: 6px;
+    }
+
+    .turn-block {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .turn-block:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .turn-prompt {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      background: var(--surface-muted);
+      border-left: 2px solid var(--border-strong);
+      padding: 7px 10px;
+      border-radius: 0 4px 4px 0;
+    }
+
+    /* Collapsible Activity Panel */
+    details.activity-panel {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface-muted);
+      overflow: hidden;
+    }
+
+    details.activity-panel summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 9px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink);
+      user-select: none;
+    }
+
+    details.activity-panel summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .summary-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .chevron {
+      display: inline-block;
+      font-size: 10px;
+      color: var(--ink-secondary);
+      transition: transform 0.15s ease;
+    }
+
+    details.activity-panel[open] .chevron {
+      transform: rotate(90deg);
+    }
+
+    .summary-badges {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+
+    .trace-list {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: #ffffff;
+    }
+
+    .trace-card {
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 9px 10px;
+      background: var(--surface-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .trace-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .trace-tool-name {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .trace-label {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--ink-faint);
+      margin-bottom: 2px;
+    }
+
+    pre.json-box {
+      margin: 0;
+      padding: 7px 9px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--ink);
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Aura Reply Tone Selector & Highlighted Roast Card */
+    .tone-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-muted);
+    }
+
+    .tone-pill {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    }
+
+    .tone-pill:hover {
+      border-color: var(--aura);
+      color: var(--ink);
+    }
+
+    .tone-pill.active {
+      background: var(--aura);
+      border-color: var(--aura);
+      color: #ffffff;
+    }
+
+    .roast-card {
+      border: 1px solid var(--aura-border);
+      background: linear-gradient(180deg, rgba(91, 77, 214, 0.055) 0%, #ffffff 100%);
+      border-radius: 8px;
+      padding: 13px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 1px 2px rgba(26, 25, 23, 0.04);
+    }
+
+    .roast-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .roast-tone-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      color: var(--aura);
+      background: var(--aura-soft);
+      border: 1px solid var(--aura-border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .roast-score {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .roast-card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 4px;
+      border-top: 1px solid rgba(91, 77, 214, 0.12);
+    }
+
+    .copy-btn {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-color: var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    .copy-btn.copied {
+      border-color: rgba(6, 118, 71, 0.35);
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+
+    /* Coach Reply */
+    .coach-reply {
+      font-size: 14.5px;
+      line-height: 1.58;
+      color: var(--ink);
+    }
+
+    .coach-reply p {
+      margin: 0 0 10px;
+    }
+
+    .coach-reply p:last-child {
+      margin-bottom: 0;
+    }
+
+    .coach-reply ul {
+      margin: 6px 0 10px;
+      padding-left: 18px;
+    }
+
+    .coach-reply li {
+      margin-bottom: 5px;
+    }
+
+    .coach-reply code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    .coach-reply-error {
+      padding: 10px 12px;
+      border: 1px solid rgba(180, 35, 24, 0.25);
+      background: var(--error-bg);
+      color: var(--error);
+      border-radius: 5px;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .apply-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
+    .apply-btn {
+      font-size: 12px;
+      padding: 5px 10px;
+      border-color: rgba(29, 78, 216, 0.35);
+      color: var(--cobalt);
+      background: var(--cobalt-soft);
+    }
+
+    .apply-btn:hover:not(:disabled) {
+      background: rgba(29, 78, 216, 0.15);
+      border-color: var(--cobalt);
+    }
+
+    .thinking-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      padding: 6px 0;
+    }
+
+    .spinner {
+      width: 13px;
+      height: 13px;
+      border: 2px solid var(--border-strong);
+      border-top-color: var(--ink);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Follow-up Input */
+    .followup-bar {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-muted);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .followup-bar input[type="text"] {
+      flex: 1;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      padding: 8px 11px;
+      border: 1px solid var(--border-strong);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--ink);
+      outline: none;
+    }
+
+    .followup-bar input[type="text"]:focus {
+      border-color: var(--ink);
+    }
+
+    .followup-bar input[type="text"]:disabled {
+      background: var(--surface-muted);
+      color: var(--ink-faint);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header>
+      <div class="brand">
+        <h1>Kalman Physics Sandbox</h1>
+        <p>Out-juke a tracking bot, then let Aura Reply roast the footage</p>
+      </div>
+      <div class="status-badges">
+        <span class="badge session" id="headerSessionBadge">no session</span>
+        <span class="badge run" id="headerRunBadge" style="display:none;"></span>
+      </div>
+    </header>
+
+    <main>
+      <!-- LEFT PANE: PHYSICS CANVAS & CONTROLS -->
+      <section class="pane">
+        <div class="canvas-stage" id="canvasStage">
+          <canvas id="sandbox"></canvas>
+
+          <div class="canvas-overlay-top">
+            <div class="legend">
+              <span class="legend-item"><span class="swatch true-dot"></span>You</span>
+              <span class="legend-item"><span class="swatch meas-dot"></span>Bot's Blurry Guess</span>
+              <span class="legend-item"><span class="swatch kf-dot"></span><span class="swatch cov-ring"></span>Bot's Brain</span>
+              <span class="legend-item"><span class="swatch pred-line"></span>Where It Thinks You're Going</span>
+            </div>
+            <div class="rec-pill" id="recPill">
+              <span class="rec-dot"></span>
+              <span id="recStatusText">Live sandbox</span>
+            </div>
+          </div>
+
+          <div class="canvas-hint" id="canvasHint">
+            Move cursor to steer · Click &amp; drag (or press Record Run) for a 5–10s replay · Press Space to inject a blurry glitch
+          </div>
+        </div>
+
+        <div class="controls-panel">
+          <div class="sliders-grid">
+            <div class="slider-group">
+              <div class="slider-header">
+                <span>
+                  <span class="slider-label">Panic Mode (<code>Q</code>)</span>
+                  <span class="slider-sub">(turn responsiveness)</span>
+                </span>
+                <span class="slider-val" id="qValueLabel">15,000</span>
+              </div>
+              <input type="range" id="qSlider" min="3.0" max="6.3" step="0.02" value="4.176" />
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <span>
+                  <span class="slider-label">Blurry Eyes (<code>R</code>)</span>
+                  <span class="slider-sub">(trust in blurry guesses)</span>
+                </span>
+                <span class="slider-val" id="rValueLabel">225</span>
+              </div>
+              <input type="range" id="rSlider" min="1.0" max="3.4" step="0.02" value="2.352" />
+            </div>
+          </div>
+
+          <div class="actions-row">
+            <div class="btn-group">
+              <button id="recordBtn">Record Run</button>
+              <button id="stopSaveBtn" disabled>Stop &amp; Save</button>
+              <button id="spikeBtn" title="Inject a 180px blurry eyesight glitch (Space)">Inject Glitch</button>
+              <button class="subtle-link" id="resetBtn">Reset defaults</button>
+            </div>
+            <button class="primary" id="coachBtn" disabled>Roast this replay</button>
+          </div>
+
+          <div class="replay-strip" id="replayStrip">
+            <span>No replay saved yet. Move smoothly, pull 1–2 sharp fake-outs, then save.</span>
+            <span><code>blur = 15 px</code></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT PANE: AURA REPLY & ACTIVITY PANEL -->
+      <section class="pane">
+        <div class="coach-header">
+          <h2>Aura Reply</h2>
+          <span id="turnCounter">Idle</span>
+        </div>
+
+        <div class="tone-bar" id="toneBar" role="group" aria-label="Roast tone">
+          <button type="button" class="tone-pill active" data-tone="Sarcastic Friend">Sarcastic Friend</button>
+          <button type="button" class="tone-pill" data-tone="Sports Commentator">Sports Commentator</button>
+          <button type="button" class="tone-pill" data-tone="Cricket Umpire">Cricket Umpire</button>
+        </div>
+
+        <div class="coach-feed" id="coachFeed">
+          <div class="empty-state" id="emptyState">
+            <h3>Ready to break the bot's ankles?</h3>
+            <p>
+              Steer <strong>You</strong> across the canvas while <strong>Bot's Brain</strong> chases you through blurry eyesight.
+            </p>
+            <ol>
+              <li>Click <strong>Record Run</strong> (or press &amp; drag on the canvas) for 5–10 seconds with a straight line and 1–2 sharp fake-outs.</li>
+              <li>Optionally tap <strong>Space</strong> once to throw a fake blurry glitch.</li>
+              <li>Click <strong>Stop &amp; Save</strong>, pick a tone pill above, and hit <strong>Roast this replay</strong>.</li>
+            </ol>
+          </div>
+        </div>
+
+        <form class="followup-bar" id="followupForm">
+          <input
+            type="text"
+            id="followupInput"
+            placeholder="Follow up (e.g. Make it less twitchy on straight lines)"
+            disabled
+          />
+          <button type="submit" id="sendFollowupBtn" disabled>Send</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    // -----------------------------------------------------------------------
+    // 4-State Constant-Velocity Kalman Filter [x, y, vx, vy] (Matches server.py)
+    // -----------------------------------------------------------------------
+    class KalmanFilter2D {
+      constructor(x0, y0, r) {
+        this.reset(x0, y0, r);
+      }
+
+      reset(x0, y0, r) {
+        this.x = [x0, y0, 0, 0];
+        this.P = [
+          [r, 0, 0, 0],
+          [0, r, 0, 0],
+          [0, 0, 250000, 0],
+          [0, 0, 0, 250000],
+        ];
+      }
+
+      step(zx, zy, dt, q, r) {
+        const dt2 = dt * dt;
+        const dt3 = dt2 * dt;
+
+        // Predict state: x_pred = F * x
+        const xp = [
+          this.x[0] + dt * this.x[2],
+          this.x[1] + dt * this.x[3],
+          this.x[2],
+          this.x[3],
+        ];
+
+        // F matrix
+        const F = [
+          [1, 0, dt, 0],
+          [0, 1, 0, dt],
+          [0, 0, 1, 0],
+          [0, 0, 0, 1],
+        ];
+
+        // CWNA Q matrix
+        const q11 = q * (dt3 / 3);
+        const q13 = q * (dt2 / 2);
+        const q33 = q * dt;
+        const Q = [
+          [q11, 0, q13, 0],
+          [0, q11, 0, q13],
+          [q13, 0, q33, 0],
+          [0, q13, 0, q33],
+        ];
+
+        // P_pred = F * P * F^T + Q
+        const FP = matMul4(F, this.P);
+        const Pp = matAdd4(matMul4T(FP, F), Q);
+
+        // Innovation d = z - H * x_pred
+        const dx = zx - xp[0];
+        const dy = zy - xp[1];
+
+        // Innovation covariance S = H * Pp * H^T + R (2x2)
+        const s00 = Pp[0][0] + r;
+        const s01 = Pp[0][1];
+        const s10 = Pp[1][0];
+        const s11 = Pp[1][1] + r;
+        const det = s00 * s11 - s01 * s10;
+        const invS00 = s11 / det;
+        const invS01 = -s01 / det;
+        const invS10 = -s10 / det;
+        const invS11 = s00 / det;
+
+        // Kalman gain K = Pp * H^T * S^-1 (4x2)
+        const K = [
+          [Pp[0][0] * invS00 + Pp[0][1] * invS10, Pp[0][0] * invS01 + Pp[0][1] * invS11],
+          [Pp[1][0] * invS00 + Pp[1][1] * invS10, Pp[1][0] * invS01 + Pp[1][1] * invS11],
+          [Pp[2][0] * invS00 + Pp[2][1] * invS10, Pp[2][0] * invS01 + Pp[2][1] * invS11],
+          [Pp[3][0] * invS00 + Pp[3][1] * invS10, Pp[3][0] * invS01 + Pp[3][1] * invS11],
+        ];
+
+        // State update
+        this.x = [
+          xp[0] + K[0][0] * dx + K[0][1] * dy,
+          xp[1] + K[1][0] * dx + K[1][1] * dy,
+          xp[2] + K[2][0] * dx + K[2][1] * dy,
+          xp[3] + K[3][0] * dx + K[3][1] * dy,
+        ];
+
+        // Joseph-form covariance update: P = (I - K H) Pp (I - K H)^T + K R K^T
+        const IKH = [
+          [1 - K[0][0], -K[0][1], 0, 0],
+          [-K[1][0], 1 - K[1][1], 0, 0],
+          [-K[2][0], -K[2][1], 1, 0],
+          [-K[3][0], -K[3][1], 0, 1],
+        ];
+        const term1 = matMul4T(matMul4(IKH, Pp), IKH);
+        const Pnew = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+        for (let i = 0; i < 4; i++) {
+          for (let j = 0; j < 4; j++) {
+            Pnew[i][j] = term1[i][j] + r * (K[i][0] * K[j][0] + K[i][1] * K[j][1]);
+          }
+        }
+        this.P = Pnew;
+        return this.x;
+      }
+
+      prediction(horizonSec = 0.5) {
+        return [
+          this.x[0] + horizonSec * this.x[2],
+          this.x[1] + horizonSec * this.x[3],
+        ];
+      }
+
+      // 2-sigma uncertainty circle radius from trace/eigenvalues of position covariance
+      uncertaintyEllipse(nSigma = 2.0) {
+        const a = this.P[0][0];
+        const b = this.P[0][1];
+        const d = this.P[1][1];
+        const trace = a + d;
+        const disc = Math.sqrt(Math.max(0, (a - d) * (a - d) + 4 * b * b));
+        const l1 = Math.max(0.5, 0.5 * (trace + disc));
+        const l2 = Math.max(0.5, 0.5 * (trace - disc));
+        const angle = 0.5 * Math.atan2(2 * b, a - d);
+        return {
+          rx: nSigma * Math.sqrt(l1),
+          ry: nSigma * Math.sqrt(l2),
+          angle,
+        };
+      }
+    }
+
+    function matMul4(A, B) {
+      const C = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          C[i][j] = A[i][0]*B[0][j] + A[i][1]*B[1][j] + A[i][2]*B[2][j] + A[i][3]*B[3][j];
+        }
+      }
+      return C;
+    }
+
+    function matMul4T(A, B) {
+      const C = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          C[i][j] = A[i][0]*B[j][0] + A[i][1]*B[j][1] + A[i][2]*B[j][2] + A[i][3]*B[j][3];
+        }
+      }
+      return C;
+    }
+
+    function matAdd4(A, B) {
+      const C = [[0,0,0,0],[0,0,0,0],[0,0,0,0],[0,0,0,0]];
+      for (let i = 0; i < 4; i++) {
+        for (let j = 0; j < 4; j++) {
+          C[i][j] = A[i][j] + B[i][j];
+        }
+      }
+      return C;
+    }
+
+    // Box-Muller Gaussian noise
+    function randn() {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    // -----------------------------------------------------------------------
+    // DOM & Application State
+    // -----------------------------------------------------------------------
+    const MEAS_SIGMA_PX = 15.0;
+    const MAX_RECORD_S = 10.0;
+    const DEFAULT_Q = 15000;
+    const DEFAULT_R = 225;
+
+    const canvas = document.getElementById("sandbox");
+    const stage = document.getElementById("canvasStage");
+    const ctx = canvas.getContext("2d");
+
+    const qSlider = document.getElementById("qSlider");
+    const rSlider = document.getElementById("rSlider");
+    const qValueLabel = document.getElementById("qValueLabel");
+    const rValueLabel = document.getElementById("rValueLabel");
+    const recordBtn = document.getElementById("recordBtn");
+    const stopSaveBtn = document.getElementById("stopSaveBtn");
+    const spikeBtn = document.getElementById("spikeBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const coachBtn = document.getElementById("coachBtn");
+    const recPill = document.getElementById("recPill");
+    const recStatusText = document.getElementById("recStatusText");
+    const replayStrip = document.getElementById("replayStrip");
+    const headerSessionBadge = document.getElementById("headerSessionBadge");
+    const headerRunBadge = document.getElementById("headerRunBadge");
+
+    const coachFeed = document.getElementById("coachFeed");
+    const emptyState = document.getElementById("emptyState");
+    const turnCounter = document.getElementById("turnCounter");
+    const toneBar = document.getElementById("toneBar");
+    const followupForm = document.getElementById("followupForm");
+    const followupInput = document.getElementById("followupInput");
+    const sendFollowupBtn = document.getElementById("sendFollowupBtn");
+
+    let selectedTone = "Sarcastic Friend";
+    toneBar.addEventListener("click", (e) => {
+      const pill = e.target.closest(".tone-pill");
+      if (!pill) return;
+      selectedTone = pill.dataset.tone || "Sarcastic Friend";
+      toneBar.querySelectorAll(".tone-pill").forEach((el) => {
+        el.classList.toggle("active", el === pill);
+      });
+    });
+
+    let logicalW = 700;
+    let logicalH = 440;
+    let currentQ = DEFAULT_Q;
+    let currentR = DEFAULT_R;
+
+    let pointer = { x: 350, y: 220 };
+    let kf = new KalmanFilter2D(pointer.x, pointer.y, currentR);
+
+    // Live trail rings for visual clarity
+    const MAX_LIVE_TRAIL = 90;
+    let liveTrueTrail = [];
+    let liveMeasTrail = [];
+    let liveEstTrail = [];
+
+    // Recording buffer
+    let isRecording = false;
+    let isDragRecording = false;
+    let recordStartTime = 0;
+    let recTruePath = [];
+    let recMeasurements = [];
+    let recDts = [];
+    let pendingSpike = false;
+
+    // Saved session & coaching conversation state
+    let activeSessionId = null;
+    let activeRunId = null;
+    let coachHistory = [];
+    let coachTurnCount = 0;
+    let isCoaching = false;
+
+    // -----------------------------------------------------------------------
+    // Slider helpers (log10 mapping)
+    // -----------------------------------------------------------------------
+    function formatNum(n) {
+      if (n >= 1000) return Math.round(n).toLocaleString("en-US");
+      if (n >= 100) return Math.round(n).toString();
+      return Number(n).toFixed(1).replace(/\.0$/, "");
+    }
+
+    function setQRSliders(q, r) {
+      currentQ = Math.max(1000, Math.min(2000000, q));
+      currentR = Math.max(10, Math.min(2500, r));
+      qSlider.value = Math.log10(currentQ).toFixed(3);
+      rSlider.value = Math.log10(currentR).toFixed(3);
+      qValueLabel.textContent = formatNum(currentQ);
+      rValueLabel.textContent = formatNum(currentR);
+    }
+
+    qSlider.addEventListener("input", () => {
+      currentQ = Math.round(Math.pow(10, parseFloat(qSlider.value)));
+      qValueLabel.textContent = formatNum(currentQ);
+    });
+
+    rSlider.addEventListener("input", () => {
+      currentR = Math.round(Math.pow(10, parseFloat(rSlider.value)));
+      rValueLabel.textContent = formatNum(currentR);
+    });
+
+    resetBtn.addEventListener("click", () => {
+      setQRSliders(DEFAULT_Q, DEFAULT_R);
+    });
+
+    setQRSliders(DEFAULT_Q, DEFAULT_R);
+
+    // -----------------------------------------------------------------------
+    // Canvas Sizing & Pointer Events
+    // -----------------------------------------------------------------------
+    function resizeCanvas() {
+      const rect = stage.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      logicalW = Math.max(300, Math.floor(rect.width));
+      logicalH = Math.max(300, Math.floor(rect.height));
+      canvas.width = Math.floor(logicalW * dpr);
+      canvas.height = Math.floor(logicalH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (liveTrueTrail.length === 0) {
+        pointer.x = logicalW * 0.5;
+        pointer.y = logicalH * 0.5;
+        kf.reset(pointer.x, pointer.y, currentR);
+      }
+    }
+    window.addEventListener("resize", resizeCanvas);
+    resizeCanvas();
+
+    function updatePointerFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = Math.max(8, Math.min(logicalW - 8, e.clientX - rect.left));
+      pointer.y = Math.max(8, Math.min(logicalH - 8, e.clientY - rect.top));
+    }
+
+    canvas.addEventListener("pointermove", (e) => {
+      updatePointerFromEvent(e);
+    });
+
+    canvas.addEventListener("pointerdown", (e) => {
+      updatePointerFromEvent(e);
+      if (!isRecording) {
+        isDragRecording = true;
+        startRecording();
+      }
+    });
+
+    window.addEventListener("pointerup", () => {
+      if (isDragRecording && isRecording) {
+        isDragRecording = false;
+        const elapsed = (performance.now() - recordStartTime) / 1000;
+        if (elapsed >= 1.0 && recTruePath.length >= 20) {
+          stopAndSaveRecording();
+        } else {
+          // Very short click: cancel accidental drag-record cleanly
+          cancelRecording();
+        }
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" && document.activeElement !== followupInput) {
+        e.preventDefault();
+        pendingSpike = true;
+      }
+    });
+
+    spikeBtn.addEventListener("click", () => {
+      pendingSpike = true;
+    });
+
+    // -----------------------------------------------------------------------
+    // Recording Lifecycle
+    // -----------------------------------------------------------------------
+    function startRecording() {
+      isRecording = true;
+      recordStartTime = performance.now();
+      recTruePath = [];
+      recMeasurements = [];
+      recDts = [];
+      liveTrueTrail = [];
+      liveMeasTrail = [];
+      liveEstTrail = [];
+      kf.reset(pointer.x, pointer.y, currentR);
+
+      recordBtn.textContent = "Recording…";
+      recordBtn.classList.add("record-active");
+      recordBtn.disabled = true;
+      stopSaveBtn.disabled = false;
+      coachBtn.disabled = true;
+      recPill.classList.add("recording");
+    }
+
+    function cancelRecording() {
+      isRecording = false;
+      recordBtn.textContent = "Record Run";
+      recordBtn.classList.remove("record-active");
+      recordBtn.disabled = false;
+      stopSaveBtn.disabled = true;
+      coachBtn.disabled = !activeSessionId || isCoaching;
+      recPill.classList.remove("recording");
+      recStatusText.textContent = activeSessionId ? `Saved ${activeSessionId}` : "Live sandbox";
+    }
+
+    async function stopAndSaveRecording() {
+      if (!isRecording) return;
+      isRecording = false;
+      isDragRecording = false;
+
+      recordBtn.textContent = "Record Run";
+      recordBtn.classList.remove("record-active");
+      recordBtn.disabled = false;
+      stopSaveBtn.disabled = true;
+      recPill.classList.remove("recording");
+
+      if (recTruePath.length < 15) {
+        recStatusText.textContent = "Too short — try again";
+        return;
+      }
+
+      const validDts = recDts.slice(1);
+      const meanDt = validDts.length
+        ? validDts.reduce((a, b) => a + b, 0) / validDts.length
+        : 0.016;
+
+      recStatusText.textContent = "Saving…";
+      try {
+        const res = await fetch("/api/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            dt: Number(meanDt.toFixed(5)),
+            dts: recDts.map((d) => Number(d.toFixed(5))),
+            true_path: recTruePath,
+            measurements: recMeasurements,
+            current_q: currentQ,
+            current_r: currentR,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Failed to save session.");
+
+        // Reset coaching history for the new replay
+        activeSessionId = data.session_id;
+        activeRunId = null;
+        coachHistory = [];
+        coachTurnCount = 0;
+
+        headerSessionBadge.textContent = activeSessionId;
+        headerRunBadge.style.display = "none";
+        recStatusText.textContent = `Saved ${activeSessionId}`;
+        replayStrip.innerHTML =
+          `<span>Saved <code>${data.session_id}</code> · ${data.duration_s}s (${data.frames} frames, ${data.detected_jukes} sharp juke${data.detected_jukes === 1 ? "" : "s"})</span>` +
+          `<span><code>Q=${formatNum(data.current_q)} · R=${formatNum(data.current_r)}</code></span>`;
+
+        coachBtn.disabled = false;
+        followupInput.disabled = false;
+        sendFollowupBtn.disabled = false;
+        turnCounter.textContent = `Ready · ${activeSessionId}`;
+        resetCoachFeedForNewSession(data);
+      } catch (err) {
+        recStatusText.textContent = "Save failed";
+        replayStrip.innerHTML = `<span style="color:var(--error)">Error saving replay: ${escapeHtml(err.message)}</span>`;
+      }
+    }
+
+    recordBtn.addEventListener("click", () => {
+      if (!isRecording) startRecording();
+    });
+
+    stopSaveBtn.addEventListener("click", () => {
+      stopAndSaveRecording();
+    });
+
+    // -----------------------------------------------------------------------
+    // Animation & Physics Loop (60Hz)
+    // -----------------------------------------------------------------------
+    let lastTs = performance.now();
+
+    function drawGrid() {
+      ctx.fillStyle = "#e6e1d7";
+      const step = 28;
+      for (let x = step; x < logicalW; x += step) {
+        for (let y = step; y < logicalH; y += step) {
+          ctx.fillRect(x, y, 1.2, 1.2);
+        }
+      }
+    }
+
+    function drawPolyline(pts, strokeStyle, lineWidth) {
+      if (pts.length < 2) return;
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i][0], pts[i][1]);
+      }
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = lineWidth;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+    }
+
+    function frame(now) {
+      const rawDt = (now - lastTs) / 1000;
+      lastTs = now;
+      const dt = Math.max(0.004, Math.min(0.05, rawDt || 0.016));
+
+      // Generate noisy measurement
+      let zx = pointer.x + randn() * MEAS_SIGMA_PX;
+      let zy = pointer.y + randn() * MEAS_SIGMA_PX;
+      if (pendingSpike) {
+        const angle = Math.random() * Math.PI * 2;
+        zx += Math.cos(angle) * 180;
+        zy += Math.sin(angle) * 180;
+        pendingSpike = false;
+      }
+
+      // Step Kalman filter
+      if (isRecording && recTruePath.length === 0) {
+        kf.reset(zx, zy, currentR);
+      } else {
+        kf.step(zx, zy, dt, currentQ, currentR);
+      }
+
+      const est = [kf.x[0], kf.x[1]];
+      const pred = kf.prediction(0.5);
+      const ellipse = kf.uncertaintyEllipse(2.0);
+
+      // Update trails
+      liveTrueTrail.push([pointer.x, pointer.y]);
+      liveMeasTrail.push([zx, zy]);
+      liveEstTrail.push(est);
+      if (liveTrueTrail.length > MAX_LIVE_TRAIL) {
+        liveTrueTrail.shift();
+        liveMeasTrail.shift();
+        liveEstTrail.shift();
+      }
+
+      // Record frame if active
+      if (isRecording) {
+        recTruePath.push([Number(pointer.x.toFixed(2)), Number(pointer.y.toFixed(2))]);
+        recMeasurements.push([Number(zx.toFixed(2)), Number(zy.toFixed(2))]);
+        recDts.push(recTruePath.length === 1 ? 0 : dt);
+
+        const elapsed = (now - recordStartTime) / 1000;
+        recStatusText.textContent = `REC ${elapsed.toFixed(1)}s / ${MAX_RECORD_S.toFixed(0)}s`;
+        if (elapsed >= MAX_RECORD_S) {
+          stopAndSaveRecording();
+        }
+      }
+
+      // Render frame
+      ctx.clearRect(0, 0, logicalW, logicalH);
+      drawGrid();
+
+      // 1. Faint noisy measurement dots
+      for (let i = 0; i < liveMeasTrail.length; i++) {
+        const alpha = 0.1 + 0.38 * (i / liveMeasTrail.length);
+        ctx.fillStyle = `rgba(200, 86, 54, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(liveMeasTrail[i][0], liveMeasTrail[i][1], 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 2. True path & Kalman estimate trails
+      drawPolyline(liveTrueTrail, "rgba(26, 25, 23, 0.22)", 1.5);
+      drawPolyline(liveEstTrail, "rgba(29, 78, 216, 0.45)", 2.0);
+
+      // 3. Covariance uncertainty ellipse (2-sigma)
+      ctx.save();
+      ctx.translate(est[0], est[1]);
+      ctx.rotate(ellipse.angle);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, Math.min(ellipse.rx, 160), Math.min(ellipse.ry, 160), 0, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(29, 78, 216, 0.08)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(29, 78, 216, 0.45)";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.restore();
+
+      // 4. 0.5-second dashed prediction vector
+      ctx.save();
+      ctx.beginPath();
+      ctx.setLineDash([5, 4]);
+      ctx.moveTo(est[0], est[1]);
+      ctx.lineTo(pred[0], pred[1]);
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(pred[0], pred[1], 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.fill();
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+      ctx.restore();
+
+      // 5. True player dot
+      ctx.beginPath();
+      ctx.arc(pointer.x, pointer.y, 5.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#1a1917";
+      ctx.fill();
+
+      // 6. Crisp Kalman estimate dot
+      ctx.beginPath();
+      ctx.arc(est[0], est[1], 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = "#1d4ed8";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.75;
+      ctx.stroke();
+
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+
+    // -----------------------------------------------------------------------
+    // Coach Panel & Agent API Integration
+    // -----------------------------------------------------------------------
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderSimpleMarkdown(text) {
+      const escaped = escapeHtml(text || "");
+      const lines = escaped.split(/\r?\n/);
+      let html = "";
+      let inList = false;
+
+      const formatInline = (line) =>
+        line
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) {
+          if (inList) {
+            html += "</ul>";
+            inList = false;
+          }
+          continue;
+        }
+        const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
+        if (bulletMatch) {
+          if (!inList) {
+            html += "<ul>";
+            inList = true;
+          }
+          html += `<li>${formatInline(bulletMatch[1])}</li>`;
+        } else {
+          if (inList) {
+            html += "</ul>";
+            inList = false;
+          }
+          html += `<p>${formatInline(line)}</p>`;
+        }
+      }
+      if (inList) html += "</ul>";
+      return html || "<p><em>No response text returned.</em></p>";
+    }
+
+    function resetCoachFeedForNewSession(sessionData) {
+      coachFeed.innerHTML = "";
+      const notice = document.createElement("div");
+      notice.className = "empty-state";
+      notice.innerHTML =
+        `<h3>Replay <code>${escapeHtml(sessionData.session_id)}</code> locked in</h3>` +
+        `<p>Recorded ${sessionData.duration_s}s (${sessionData.frames} frames) with ` +
+        `Panic Mode <code>Q=${formatNum(sessionData.current_q)}</code> and Blurry Eyes <code>R=${formatNum(sessionData.current_r)}</code>. ` +
+        `Pick a tone above and hit <strong>Roast this replay</strong>.</p>`;
+      coachFeed.appendChild(notice);
+    }
+
+    function collectTraceBadges(trace, sessionId) {
+      const ids = new Set();
+      if (sessionId) ids.add(sessionId);
+      for (const step of trace) {
+        if (step.args?.session_id) ids.add(step.args.session_id);
+        if (step.args?.run_id) ids.add(step.args.run_id);
+        if (step.result?.session_id) ids.add(step.result.session_id);
+        if (step.result?.run_id) ids.add(step.result.run_id);
+        if (step.result?.baseline_run_id) ids.add(step.result.baseline_run_id);
+        if (step.result?.new_run_id) ids.add(step.result.new_run_id);
+      }
+      return Array.from(ids);
+    }
+
+    function findRunQRFromTrace(trace, targetRunId) {
+      if (!targetRunId) return null;
+      for (let i = trace.length - 1; i >= 0; i--) {
+        const step = trace[i];
+        if (step.is_error) continue;
+        const r = step.result || {};
+        if (r.new_run_id === targetRunId || r.run_id === targetRunId) {
+          const q = r.q ?? step.args?.q;
+          const rVal = r.r ?? step.args?.r;
+          if (typeof q === "number" && typeof rVal === "number") {
+            return { q, r: rVal };
+          }
+        }
+      }
+      return null;
+    }
+
+    function buildScoreSummary(trace) {
+      const parts = [];
+      let biggestJuke = null;
+      let latestCompare = null;
+      let baselineRun = null;
+
+      for (const step of trace) {
+        if (step.is_error || !step.result) continue;
+        if (step.tool === "run_kalman_replay") {
+          baselineRun = step.result;
+        } else if (step.tool === "inspect_jukes" && Array.isArray(step.result.juke_events)) {
+          for (const ev of step.result.juke_events) {
+            if (!biggestJuke || ev.overshoot_px > biggestJuke.overshoot_px) {
+              biggestJuke = ev;
+            }
+          }
+        } else if (step.tool === "compare_qr_settings") {
+          latestCompare = step.result;
+        }
+      }
+
+      if (biggestJuke) {
+        parts.push(`${biggestJuke.overshoot_px} px overshoot`);
+        parts.push(`${biggestJuke.recovery_ms} ms recovery`);
+      } else if (baselineRun && typeof baselineRun.pos_rmse_px === "number") {
+        parts.push(`${baselineRun.pos_rmse_px} px avg miss`);
+      }
+
+      if (latestCompare) {
+        if (typeof latestCompare.avg_recovery_delta_ms === "number" && latestCompare.avg_recovery_delta_ms !== 0) {
+          const sign = latestCompare.avg_recovery_delta_ms > 0 ? "+" : "";
+          parts.push(`tweak ${sign}${latestCompare.avg_recovery_delta_ms} ms recovery`);
+        } else if (typeof latestCompare.full_rmse_delta_px === "number") {
+          const sign = latestCompare.full_rmse_delta_px > 0 ? "+" : "";
+          parts.push(`tweak ${sign}${latestCompare.full_rmse_delta_px} px miss`);
+        }
+      }
+      return parts.join(" · ");
+    }
+
+    async function copyToClipboard(text, btn) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        const prev = btn.textContent;
+        btn.textContent = "Copied!";
+        btn.classList.add("copied");
+        setTimeout(() => {
+          btn.textContent = prev;
+          btn.classList.remove("copied");
+        }, 1600);
+      } catch {
+        btn.textContent = "Copy failed";
+      }
+    }
+
+    async function sendCoachMessage(messageText, isInitialButton = false) {
+      if (!activeSessionId || isCoaching) return;
+      isCoaching = true;
+      coachBtn.disabled = true;
+      followupInput.disabled = true;
+      sendFollowupBtn.disabled = true;
+
+      // Clear placeholder on first real turn
+      if (coachTurnCount === 0) {
+        coachFeed.innerHTML = "";
+      }
+
+      const turnTone = selectedTone;
+      const turnBlock = document.createElement("div");
+      turnBlock.className = "turn-block";
+
+      if (!isInitialButton) {
+        const promptEl = document.createElement("div");
+        promptEl.className = "turn-prompt";
+        promptEl.textContent = messageText;
+        turnBlock.appendChild(promptEl);
+      }
+
+      const thinking = document.createElement("div");
+      thinking.className = "thinking-indicator";
+      thinking.innerHTML = `<span class="spinner"></span><span>Reviewing ${escapeHtml(activeSessionId)} as ${escapeHtml(turnTone)}…</span>`;
+      turnBlock.appendChild(thinking);
+      coachFeed.appendChild(turnBlock);
+      coachFeed.scrollTop = coachFeed.scrollHeight;
+
+      try {
+        const res = await fetch("/api/coach", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: activeSessionId,
+            message: messageText,
+            history: coachHistory,
+            tone: turnTone,
+          }),
+        });
+        const data = await res.json();
+        thinking.remove();
+
+        if (!res.ok) {
+          throw new Error(data.detail || "Roast request failed.");
+        }
+
+        coachHistory = data.history || coachHistory;
+        coachTurnCount += 1;
+        if (data.active_run_id) {
+          activeRunId = data.active_run_id;
+          headerRunBadge.textContent = activeRunId;
+          headerRunBadge.style.display = "inline-flex";
+        }
+        turnCounter.textContent = `${coachTurnCount} roast${coachTurnCount === 1 ? "" : "s"} · ${activeSessionId}`;
+
+        const trace = data.trace || [];
+        const replyTone = data.tone || turnTone;
+        const scoreLine = buildScoreSummary(trace);
+
+        // 1. Highlighted Aura Reply Roast Card
+        const roastCard = document.createElement("div");
+        roastCard.className = "roast-card";
+
+        const cardTop = document.createElement("div");
+        cardTop.className = "roast-card-top";
+        cardTop.innerHTML =
+          `<span class="roast-tone-tag">${escapeHtml(replyTone)}</span>` +
+          (scoreLine ? `<span class="roast-score">${escapeHtml(scoreLine)}</span>` : "");
+        roastCard.appendChild(cardTop);
+
+        const replyEl = document.createElement("div");
+        replyEl.className = "coach-reply";
+        replyEl.innerHTML = renderSimpleMarkdown(data.reply);
+        roastCard.appendChild(replyEl);
+
+        const cardActions = document.createElement("div");
+        cardActions.className = "roast-card-actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-btn";
+        copyBtn.textContent = "Copy Roast";
+        const copyPayload =
+          `${(data.reply || "").trim()}` +
+          (scoreLine ? `\n[${replyTone} · ${scoreLine}]` : `\n[${replyTone}]`);
+        copyBtn.addEventListener("click", () => copyToClipboard(copyPayload, copyBtn));
+        cardActions.appendChild(copyBtn);
+
+        const tuned = findRunQRFromTrace(trace, data.active_run_id);
+        if (tuned && data.active_run_id) {
+          const applyBtn = document.createElement("button");
+          applyBtn.type = "button";
+          applyBtn.className = "apply-btn";
+          applyBtn.textContent = `Apply ${data.active_run_id} (Q=${formatNum(tuned.q)}, R=${formatNum(tuned.r)})`;
+          applyBtn.addEventListener("click", () => {
+            setQRSliders(tuned.q, tuned.r);
+            applyBtn.textContent = `Applied ${data.active_run_id} to sliders`;
+          });
+          cardActions.appendChild(applyBtn);
+        }
+
+        roastCard.appendChild(cardActions);
+        turnBlock.appendChild(roastCard);
+
+        // 2. Collapsible Nerdy Math & Tool Calls Panel (<details>)
+        const details = document.createElement("details");
+        details.className = "activity-panel";
+
+        const badges = collectTraceBadges(trace, activeSessionId);
+        const badgesHtml = badges
+          .map((id) => `<span class="badge ${id.startsWith("r_") ? "run" : "session"}">${escapeHtml(id)}</span>`)
+          .join("");
+
+        const summary = document.createElement("summary");
+        summary.innerHTML =
+          `<span class="summary-left"><span class="chevron">▶</span>Show the nerdy math &amp; tool calls (${trace.length})</span>` +
+          `<span class="summary-badges">${badgesHtml}</span>`;
+        details.appendChild(summary);
+
+        const traceList = document.createElement("div");
+        traceList.className = "trace-list";
+        if (trace.length === 0) {
+          traceList.innerHTML = `<div style="font-size:12px;color:var(--ink-faint);">No tools called on this turn.</div>`;
+        } else {
+          for (const step of trace) {
+            const card = document.createElement("div");
+            card.className = "trace-card";
+
+            const cardBadges = [];
+            if (step.args?.session_id) cardBadges.push(`<span class="badge session">${escapeHtml(step.args.session_id)}</span>`);
+            if (step.args?.run_id) cardBadges.push(`<span class="badge run">${escapeHtml(step.args.run_id)}</span>`);
+            if (step.result?.run_id && step.result.run_id !== step.args?.run_id) {
+              cardBadges.push(`<span class="badge run">${escapeHtml(step.result.run_id)}</span>`);
+            }
+            if (step.result?.new_run_id) {
+              cardBadges.push(`<span class="badge run">→ ${escapeHtml(step.result.new_run_id)}</span>`);
+            }
+            cardBadges.push(
+              step.is_error
+                ? `<span class="badge err">ERROR</span>`
+                : `<span class="badge ok">OK</span>`
+            );
+
+            card.innerHTML =
+              `<div class="trace-card-head">` +
+                `<span class="trace-tool-name">${escapeHtml(step.tool)}</span>` +
+                `<span class="summary-badges">${cardBadges.join("")}</span>` +
+              `</div>` +
+              `<div><div class="trace-label">Arguments</div><pre class="json-box">${escapeHtml(JSON.stringify(step.args, null, 2))}</pre></div>` +
+              `<div><div class="trace-label">Result</div><pre class="json-box">${escapeHtml(JSON.stringify(step.result, null, 2))}</pre></div>`;
+            traceList.appendChild(card);
+          }
+        }
+        details.appendChild(traceList);
+        turnBlock.appendChild(details);
+      } catch (err) {
+        thinking.remove();
+        const errEl = document.createElement("div");
+        errEl.className = "coach-reply-error";
+        errEl.textContent = err.message;
+        turnBlock.appendChild(errEl);
+      } finally {
+        isCoaching = false;
+        coachBtn.disabled = !activeSessionId || isRecording;
+        followupInput.disabled = !activeSessionId;
+        sendFollowupBtn.disabled = !activeSessionId;
+        coachFeed.scrollTop = coachFeed.scrollHeight;
+      }
+    }
+
+    coachBtn.addEventListener("click", () => {
+      sendCoachMessage(
+        "Roast this replay: check how badly the bot missed my fake-outs, test a better panic-mode or blurry-eyes tweak, and give me the verdict.",
+        true
+      );
+    });
+
+    followupForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = followupInput.value.trim();
+      if (!text) return;
+      followupInput.value = "";
+      sendCoachMessage(text, false);
+    });
+  </script>
+</body>
+</html>
