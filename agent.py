@@ -64,25 +64,48 @@ Strict reply rules:
 """
 
 
-def _resolve_llm_config() -> tuple[str, str, str]:
-    """Resolve (api_key, base_url, model) from environment variables."""
+def _resolve_llm_config() -> tuple[str, str, str, str]:
+    """Resolve (provider, api_key, base_url, model) from environment variables.
+
+    Supports OpenAI-compatible endpoints (OpenAI, Gemini, OpenRouter, Ollama) AND
+    native Anthropic Claude (/v1/messages) via ANTHROPIC_API_KEY or LLM_PROVIDER=anthropic.
+    """
+    provider_env = os.getenv("LLM_PROVIDER", "").strip().lower()
     api_key = os.getenv("LLM_API_KEY", "").strip()
     base_url = os.getenv("LLM_BASE_URL", "").strip()
     model = os.getenv("LLM_MODEL", "").strip()
+    has_llm_key = bool(api_key and api_key != "your-api-key-here")
 
-    if not api_key or api_key == "your-api-key-here":
-        if os.getenv("OPENAI_API_KEY", "").strip():
-            api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+    gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
+
+    use_anthropic = (
+        provider_env == "anthropic"
+        or "api.anthropic.com" in base_url.lower()
+        or (not has_llm_key and bool(anthropic_key))
+        or (model.lower().startswith("claude-") and not base_url)
+    )
+
+    if use_anthropic:
+        resolved_key = api_key if has_llm_key else anthropic_key
+        resolved_base = (base_url or "https://api.anthropic.com").rstrip("/")
+        resolved_model = model or "claude-sonnet-4-20250514"
+        return "anthropic", resolved_key, resolved_base, resolved_model
+
+    if not has_llm_key:
+        if openai_key:
+            api_key = openai_key
             base_url = base_url or "https://api.openai.com/v1"
             model = model or "gpt-4o-mini"
-        elif os.getenv("GEMINI_API_KEY", "").strip():
-            api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        elif gemini_key:
+            api_key = gemini_key
             base_url = base_url or "https://generativelanguage.googleapis.com/v1beta/openai"
             model = model or "gemini-2.5-flash"
 
     base_url = (base_url or "https://api.openai.com/v1").rstrip("/")
     model = model or "gpt-4o-mini"
-    return api_key, base_url, model
+    return "openai", api_key, base_url, model
 
 
 async def _mcp_tools_to_openai_schemas(mcp_server: MCPServer) -> list[dict[str, Any]]:
@@ -137,6 +160,123 @@ async def _execute_mcp_tool(
         parsed = {"error": raw_text} if is_error else {"text": raw_text}
 
     return parsed, is_error
+
+
+def _openai_history_to_anthropic(
+    history: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Convert unified conversation history into Anthropic /v1/messages format."""
+    anth_msgs: list[dict[str, Any]] = []
+    i = 0
+    while i < len(history):
+        msg = history[i]
+        role = msg.get("role")
+        if role == "user":
+            anth_msgs.append({"role": "user", "content": msg.get("content", "")})
+            i += 1
+        elif role == "assistant":
+            blocks: list[dict[str, Any]] = []
+            text = (msg.get("content") or "").strip()
+            if text:
+                blocks.append({"type": "text", "text": text})
+            for tc in msg.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                raw_args = fn.get("arguments", "{}")
+                try:
+                    parsed_input = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except Exception:  # noqa: BLE001
+                    parsed_input = {}
+                blocks.append(
+                    {
+                        "type": "tool_use",
+                        "id": tc.get("id", "toolu_0"),
+                        "name": fn.get("name", ""),
+                        "input": parsed_input,
+                    }
+                )
+            anth_msgs.append({"role": "assistant", "content": blocks or [{"type": "text", "text": ""}]})
+            i += 1
+        elif role == "tool":
+            # Group consecutive tool results into a single user turn as required by Anthropic
+            result_blocks: list[dict[str, Any]] = []
+            while i < len(history) and history[i].get("role") == "tool":
+                tmsg = history[i]
+                result_blocks.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": tmsg.get("tool_call_id", "toolu_0"),
+                        "content": tmsg.get("content", "{}"),
+                    }
+                )
+                i += 1
+            anth_msgs.append({"role": "user", "content": result_blocks})
+        else:
+            i += 1
+    return anth_msgs
+
+
+async def _call_anthropic_messages(
+    client: httpx.AsyncClient,
+    *,
+    api_key: str,
+    base_url: str,
+    model: str,
+    system_prompt: str,
+    history: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    """Send a native Anthropic /v1/messages request and normalize to OpenAI assistant message shape."""
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    payload: dict[str, Any] = {
+        "model": model,
+        "max_tokens": 1024,
+        "temperature": 0.5,
+        "system": system_prompt,
+        "messages": _openai_history_to_anthropic(history),
+    }
+    if tools:
+        payload["tools"] = [
+            {
+                "name": t["function"]["name"],
+                "description": t["function"]["description"],
+                "input_schema": t["function"]["parameters"],
+            }
+            for t in tools
+        ]
+
+    endpoint = f"{base_url}/messages" if base_url.endswith("/v1") else f"{base_url}/v1/messages"
+    resp = await client.post(endpoint, headers=headers, json=payload)
+    if resp.status_code >= 400:
+        detail = resp.text[:400]
+        raise RuntimeError(f"Anthropic API error ({resp.status_code}): {detail}")
+
+    data = resp.json()
+    text_parts: list[str] = []
+    tool_calls: list[dict[str, Any]] = []
+    for block in data.get("content") or []:
+        btype = block.get("type")
+        if btype == "text":
+            text_parts.append(block.get("text", ""))
+        elif btype == "tool_use":
+            tool_calls.append(
+                {
+                    "id": block.get("id", f"toolu_{len(tool_calls) + 1}"),
+                    "type": "function",
+                    "function": {
+                        "name": block.get("name", ""),
+                        "arguments": json.dumps(block.get("input") or {}),
+                    },
+                }
+            )
+
+    normalized: dict[str, Any] = {"role": "assistant", "content": "\n".join(text_parts).strip()}
+    if tool_calls:
+        normalized["tool_calls"] = tool_calls
+    return normalized
 
 
 async def _call_chat_completions(
@@ -201,11 +341,11 @@ async def run_coach_turn(
     tone: str = DEFAULT_TONE,
 ) -> dict[str, Any]:
     """Run one adaptive multi-turn tool-calling Aura Reply turn (max 6 tool calls)."""
-    api_key, base_url, model = _resolve_llm_config()
+    provider, api_key, base_url, model = _resolve_llm_config()
     if not api_key or api_key == "your-api-key-here":
         raise RuntimeError(
-            "LLM_API_KEY is not configured. Copy .env.example to .env, set LLM_API_KEY "
-            "(or OPENAI_API_KEY / GEMINI_API_KEY) and LLM_MODEL, then restart the server."
+            "LLM API key is not configured. Copy .env.example to .env and set LLM_API_KEY "
+            "(or OPENAI_API_KEY / ANTHROPIC_API_KEY / GEMINI_API_KEY), then restart the server."
         )
 
     selected_tone = tone if tone in TONE_PROMPTS else DEFAULT_TONE
@@ -242,16 +382,26 @@ async def run_coach_turn(
     async with httpx.AsyncClient(timeout=60.0) as client:
         while True:
             allow_tools = tool_calls_used < MAX_TOOL_CALLS_PER_TURN
-            llm_messages = [{"role": "system", "content": system_prompt}, *conv_history]
-
-            assistant_msg = await _call_chat_completions(
-                client,
-                api_key=api_key,
-                base_url=base_url,
-                model=model,
-                messages=llm_messages,
-                tools=tools if allow_tools else None,
-            )
+            if provider == "anthropic":
+                assistant_msg = await _call_anthropic_messages(
+                    client,
+                    api_key=api_key,
+                    base_url=base_url,
+                    model=model,
+                    system_prompt=system_prompt,
+                    history=conv_history,
+                    tools=tools if allow_tools else None,
+                )
+            else:
+                llm_messages = [{"role": "system", "content": system_prompt}, *conv_history]
+                assistant_msg = await _call_chat_completions(
+                    client,
+                    api_key=api_key,
+                    base_url=base_url,
+                    model=model,
+                    messages=llm_messages,
+                    tools=tools if allow_tools else None,
+                )
 
             tool_calls = assistant_msg.get("tool_calls") or []
             assistant_content = assistant_msg.get("content") or ""

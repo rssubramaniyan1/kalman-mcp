@@ -256,7 +256,7 @@ def run_smoke_tests() -> None:
 
     mock_llm = AsyncMock(side_effect=mock_responses)
     with (
-        patch.object(agent, "_resolve_llm_config", return_value=("test-key", "https://example.invalid/v1", "mock-model")),
+        patch.object(agent, "_resolve_llm_config", return_value=("openai", "test-key", "https://example.invalid/v1", "mock-model")),
         patch.object(agent, "_call_chat_completions", new=mock_llm),
     ):
         r_turn1 = client.post(
@@ -294,6 +294,119 @@ def run_smoke_tests() -> None:
         assert t2["active_run_id"] == "r_05"
         assert len(t2["history"]) > len(t1["history"])
     print("[PASS] Multi-turn /api/coach loop, tone selector & follow-up history continuity verified")
+
+    # 8. Verify live Streamable HTTP /mcp endpoint (for Claude Desktop/Code & ChatGPT MCP clients)
+    with TestClient(server.app) as mcp_client:
+        mcp_headers = {"Accept": "application/json, text/event-stream"}
+        r_init = mcp_client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {},
+                    "clientInfo": {"name": "smoke-test", "version": "1.0"},
+                },
+            },
+        )
+        assert r_init.status_code == 200, r_init.text
+        assert r_init.json()["result"]["serverInfo"]["name"] == "kalman-replay-coach"
+
+        r_list = mcp_client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+        )
+        assert r_list.status_code == 200, r_list.text
+        listed_names = {t["name"] for t in r_list.json()["result"]["tools"]}
+        assert listed_names == {"run_kalman_replay", "inspect_jukes", "compare_qr_settings"}
+
+        r_call = mcp_client.post(
+            "/mcp",
+            headers=mcp_headers,
+            json={
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "run_kalman_replay",
+                    "arguments": {"session_id": session_id, "q": 45000.0, "r": 225.0},
+                },
+            },
+        )
+        assert r_call.status_code == 200, r_call.text
+        call_payload = json.loads(r_call.json()["result"]["content"][0]["text"])
+        assert call_payload["session_id"] == session_id
+        assert call_payload["run_id"] == "r_06"
+    print("[PASS] Streamable HTTP /mcp endpoint verified (initialize, tools/list, tools/call)")
+
+    # 9. Verify native Anthropic Claude /v1/messages adapter
+    class _FakeHttpResp:
+        def __init__(self, body: dict[str, Any]) -> None:
+            self.status_code = 200
+            self._body = body
+            self.text = json.dumps(body)
+
+        def json(self) -> dict[str, Any]:
+            return self._body
+
+    anthropic_resps = [
+        _FakeHttpResp(
+            {
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_1",
+                        "name": "inspect_jukes",
+                        "input": {"run_id": "r_06"},
+                    }
+                ]
+            }
+        ),
+        _FakeHttpResp(
+            {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Claude reviewed r_06: 40.5 px overshoot, 224 ms recovery, and a separate 10.04 glitch.",
+                    }
+                ]
+            }
+        ),
+    ]
+    mock_post = AsyncMock(side_effect=anthropic_resps)
+    with (
+        patch.object(
+            agent,
+            "_resolve_llm_config",
+            return_value=("anthropic", "sk-ant-test", "https://api.anthropic.com", "claude-sonnet-4-20250514"),
+        ),
+        patch("httpx.AsyncClient.post", new=mock_post),
+    ):
+        r_claude = client.post(
+            "/api/coach",
+            json={
+                "session_id": session_id,
+                "message": "Inspect r_06 via Claude.",
+                "history": [],
+                "tone": "Sports Commentator",
+            },
+        )
+        assert r_claude.status_code == 200, r_claude.text
+        c_data = r_claude.json()
+        assert c_data["tone"] == "Sports Commentator"
+        assert len(c_data["trace"]) == 1
+        assert c_data["trace"][0]["tool"] == "inspect_jukes"
+        assert not c_data["trace"][0]["is_error"]
+        assert "Claude reviewed r_06" in c_data["reply"]
+        # Confirm second call sent grouped tool_result block to /v1/messages
+        second_payload = mock_post.call_args_list[1].kwargs["json"]
+        assert second_payload["messages"][-1]["role"] == "user"
+        assert second_payload["messages"][-1]["content"][0]["type"] == "tool_result"
+    print("[PASS] Native Anthropic Claude /v1/messages adapter verified")
     print("\nALL SMOKE TESTS PASSED.")
 
 

@@ -53,6 +53,39 @@ xdg-open http://127.0.0.1:8000
 
 ---
 
+## Connect to Claude or ChatGPT
+
+### 1. Inside the Browser UI (`index.html`)
+Edit `.env` to pick your LLM brain for **Roast this replay**:
+- **ChatGPT (OpenAI):** set `LLM_API_KEY=sk-...` (or `OPENAI_API_KEY`) and `LLM_MODEL=gpt-4o-mini` (or `gpt-4o`).
+- **Claude (Anthropic native API):** set `ANTHROPIC_API_KEY=sk-ant-...` and optionally `LLM_MODEL=claude-sonnet-4-20250514` (`agent.py` automatically speaks Anthropic's `/v1/messages` tool-use API).
+
+### 2. Connect Your Live `/mcp` Tools Directly Into Claude or ChatGPT
+`server.py` mounts all 3 MCP tools over **Streamable HTTP** at `http://127.0.0.1:8000/mcp`, sharing the exact same in-memory `sessions` (`s_01`, ...) and `runs` (`r_01`, ...) as the browser sandbox.
+
+- **Claude Code (1 command):**
+  ```bash
+  claude mcp add --transport http kalman-sandbox http://127.0.0.1:8000/mcp
+  ```
+- **Claude Desktop (`claude_desktop_config.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "kalman-sandbox": {
+        "command": "npx",
+        "args": ["-y", "mcp-remote", "http://127.0.0.1:8000/mcp"]
+      }
+    }
+  }
+  ```
+- **ChatGPT (Developer Mode / Remote MCP Connector):**
+  1. Start a quick HTTPS tunnel to your local server (e.g. `cloudflared tunnel --url http://127.0.0.1:8000`).
+  2. Put the tunnel hostname in `.env` as `MCP_ALLOWED_HOSTS=<your-subdomain>.trycloudflare.com` and restart `uvicorn`.
+  3. Add `https://<your-subdomain>.trycloudflare.com/mcp` as an MCP Connector in ChatGPT.
+  4. Play and save a replay in the browser (`s_01`), then ask ChatGPT or Claude: *"Inspect `s_01`, separate my jukes from sensor glitches, and find a better Q and R."*
+
+---
+
 ## Companion Files
 - [LLM_LOGS.md](LLM_LOGS.md) — Copy-paste conversation logs, exact MCP tool call arguments, and verbatim JSON results.
 - [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md) — Cinematic James Bond trailer script + shot list for the YouTube demo.

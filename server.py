@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import math
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
 
 from agent import run_coach_turn
@@ -409,7 +413,14 @@ def _validate_qr(q: float, r: float) -> tuple[float, float]:
 # MCP Server & 3 Custom Tools
 # ---------------------------------------------------------------------------
 
-mcp_server = MCPServer("kalman-replay-coach")
+mcp_server = MCPServer(
+    "kalman-replay-coach",
+    instructions=(
+        "Kalman Physics Sandbox MCP server. After a user saves a replay in the browser UI "
+        "(e.g. session_id='s_01'), call run_kalman_replay(session_id, q, r) -> inspect_jukes(run_id) "
+        "-> compare_qr_settings(run_id, q, r) to analyze jukes vs. measurement spikes and tune Q/R."
+    ),
+)
 
 
 @mcp_server.tool()
@@ -488,7 +499,41 @@ def compare_qr_settings(run_id: str, q: float, r: float) -> dict[str, Any]:
 # FastAPI App & REST Endpoints
 # ---------------------------------------------------------------------------
 
-app = FastAPI(title="Kalman Physics Sandbox + Agentic Replay Coach")
+def _build_mcp_transport_security() -> TransportSecuritySettings:
+    """Allow local hosts by default plus any comma-separated tunnel hosts in MCP_ALLOWED_HOSTS."""
+    allowed_hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*", "testserver"]
+    allowed_origins = ["http://127.0.0.1:*", "http://localhost:*"]
+    extra = os.getenv("MCP_ALLOWED_HOSTS", "").strip()
+    for raw in extra.split(","):
+        host = raw.strip()
+        if host:
+            allowed_hosts.append(host)
+            allowed_origins.append(f"https://{host}")
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
+
+
+mcp_http_app = mcp_server.streamable_http_app(
+    streamable_http_path="/mcp",
+    stateless_http=True,
+    json_response=True,
+    transport_security=_build_mcp_transport_security(),
+)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    async with mcp_server.session_manager.run():
+        yield
+
+
+app = FastAPI(
+    title="Kalman Physics Sandbox + Agentic Replay Coach",
+    lifespan=_lifespan,
+)
 
 
 class SessionCreateRequest(BaseModel):
@@ -591,3 +636,7 @@ async def coach_replay(req: CoachRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return result
+
+
+# Mount live Streamable HTTP MCP endpoint at /mcp (shares in-memory sessions & runs with the UI)
+app.mount("/", mcp_http_app)
