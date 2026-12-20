@@ -609,6 +609,16 @@
       color: var(--ink);
     }
 
+    .trace-reasoning {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--ink-secondary);
+      background: #ffffff;
+      border-left: 2px solid var(--aura);
+      padding: 6px 9px;
+      border-radius: 0 4px 4px 0;
+    }
+
     .trace-label {
       font-size: 10.5px;
       text-transform: uppercase;
@@ -1820,9 +1830,10 @@
         roastCard.appendChild(cardActions);
         turnBlock.appendChild(roastCard);
 
-        // 2. Collapsible Nerdy Math & Tool Calls Panel (<details>)
+        // 2. Collapsible Reasoning Chain & Tool Calls Panel (<details>, open by default)
         const details = document.createElement("details");
         details.className = "activity-panel";
+        details.open = true;
 
         const badges = collectTraceBadges(trace, activeSessionId);
         const badgesHtml = badges
@@ -1831,7 +1842,7 @@
 
         const summary = document.createElement("summary");
         summary.innerHTML =
-          `<span class="summary-left"><span class="chevron">▶</span>Show the nerdy math &amp; tool calls (${trace.length})</span>` +
+          `<span class="summary-left"><span class="chevron">▶</span>Show the nerdy math &amp; tool calls (${trace.length} step${trace.length === 1 ? "" : "s"})</span>` +
           `<span class="summary-badges">${badgesHtml}</span>`;
         details.appendChild(summary);
 
@@ -1840,7 +1851,9 @@
         if (trace.length === 0) {
           traceList.innerHTML = `<div style="font-size:12px;color:var(--ink-faint);">No tools called on this turn.</div>`;
         } else {
-          for (const step of trace) {
+          for (let i = 0; i < trace.length; i++) {
+            const step = trace[i];
+            const stepNum = step.step ?? (i + 1);
             const card = document.createElement("div");
             card.className = "trace-card";
 
@@ -1859,13 +1872,18 @@
                 : `<span class="badge ok">OK</span>`
             );
 
+            const reasoningHtml = step.reasoning
+              ? `<div class="trace-reasoning"><div class="trace-label">Agent Reasoning</div>${escapeHtml(step.reasoning)}</div>`
+              : "";
+
             card.innerHTML =
               `<div class="trace-card-head">` +
-                `<span class="trace-tool-name">${escapeHtml(step.tool)}</span>` +
+                `<span class="trace-tool-name">Step ${escapeHtml(stepNum)} · ${escapeHtml(step.tool)}</span>` +
                 `<span class="summary-badges">${cardBadges.join("")}</span>` +
               `</div>` +
-              `<div><div class="trace-label">Arguments</div><pre class="json-box">${escapeHtml(JSON.stringify(step.args, null, 2))}</pre></div>` +
-              `<div><div class="trace-label">Result</div><pre class="json-box">${escapeHtml(JSON.stringify(step.result, null, 2))}</pre></div>`;
+              reasoningHtml +
+              `<div><div class="trace-label">Tool Call Arguments</div><pre class="json-box">${escapeHtml(JSON.stringify(step.args, null, 2))}</pre></div>` +
+              `<div><div class="trace-label">Tool Result</div><pre class="json-box">${escapeHtml(JSON.stringify(step.result, null, 2))}</pre></div>`;
             traceList.appendChild(card);
           }
         }

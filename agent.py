@@ -55,6 +55,7 @@ Strict tool workflow (NEVER invent numbers):
    - Deltas are `new - baseline`: NEGATIVE deltas mean improvement (less miss / faster snap-back); POSITIVE deltas mean extra straight-line wobble or slower recovery.
 4. If the first tweak is too twitchy or still sluggish, you may test one more `(q, r)` within your 6-call budget.
 5. On follow-up requests (e.g. "Make it less twitchy on straight lines"), reuse the `session_id` and `run_id` already in the conversation history and call `compare_qr_settings` to test an intermediate `(q, r)` on the exact same replay.
+6. Before EACH tool call, include a crisp 1-sentence reasoning note in your assistant message explaining what you learned from the previous step and why you are calling the next tool (so the UI can display your step-by-step reasoning chain).
 
 Strict reply rules:
 - Write ONLY **2–3 punchy sentences** in the selected voice.
@@ -377,10 +378,12 @@ async def run_coach_turn(
     tools = await _mcp_tools_to_openai_schemas(mcp_server)
     trace: list[dict[str, Any]] = []
     tool_calls_used = 0
+    llm_step = 0
     reply = ""
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         while True:
+            llm_step += 1
             allow_tools = tool_calls_used < MAX_TOOL_CALLS_PER_TURN
             if provider == "anthropic":
                 assistant_msg = await _call_anthropic_messages(
@@ -423,7 +426,8 @@ async def run_coach_turn(
                 reply = assistant_content.strip()
                 break
 
-            for tc in tool_calls:
+            step_reasoning = assistant_content.strip()
+            for tc_idx, tc in enumerate(tool_calls):
                 tool_calls_used += 1
                 fn = tc.get("function") or {}
                 tool_name = str(fn.get("name", ""))
@@ -447,6 +451,8 @@ async def run_coach_turn(
 
                 trace.append(
                     {
+                        "step": llm_step,
+                        "reasoning": step_reasoning if tc_idx == 0 else "",
                         "tool": tool_name,
                         "args": parsed_args,
                         "result": result,

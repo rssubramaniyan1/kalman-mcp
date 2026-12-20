@@ -200,7 +200,7 @@ def run_smoke_tests() -> None:
         # Turn 1, step 2: inspect jukes on r_03
         {
             "role": "assistant",
-            "content": "",
+            "content": "Baseline r_03 is ready; inspecting jukes vs. sensor glitches next.",
             "tool_calls": [
                 {
                     "id": "call_2",
@@ -215,7 +215,7 @@ def run_smoke_tests() -> None:
         # Turn 1, step 3: compare higher Q
         {
             "role": "assistant",
-            "content": "",
+            "content": "Found a 180-deg juke with 46.27 px overshoot; testing higher Q=150000.",
             "tool_calls": [
                 {
                     "id": "call_3",
@@ -235,7 +235,7 @@ def run_smoke_tests() -> None:
         # Turn 2 (follow-up), step 1: test intermediate Q on same baseline r_03
         {
             "role": "assistant",
-            "content": "",
+            "content": "Testing intermediate Q=50000 against r_03 to calm straight-line wobble.",
             "tool_calls": [
                 {
                     "id": "call_4",
@@ -273,6 +273,12 @@ def run_smoke_tests() -> None:
             "inspect_jukes",
             "compare_qr_settings",
         ]
+        assert [s["step"] for s in t1["trace"]] == [1, 2, 3]
+        assert "inspecting jukes" in t1["trace"][1]["reasoning"]
+        assert "180-deg juke" in t1["trace"][2]["reasoning"]
+        # Confirm every call inside Turn 1 carried all prior interactions (strictly growing messages)
+        msg_counts_t1 = [len(c.kwargs["messages"]) for c in mock_llm.call_args_list[:4]]
+        assert msg_counts_t1 == sorted(msg_counts_t1) and len(set(msg_counts_t1)) == 4
         assert all(not s["is_error"] for s in t1["trace"])
         assert t1["active_run_id"] == "r_04"
 
@@ -291,9 +297,10 @@ def run_smoke_tests() -> None:
         assert "Cricket Umpire" in mock_llm.call_args_list[-1].kwargs["messages"][0]["content"]
         assert len(t2["trace"]) == 1
         assert t2["trace"][0]["tool"] == "compare_qr_settings"
+        assert "intermediate Q=50000" in t2["trace"][0]["reasoning"]
         assert t2["active_run_id"] == "r_05"
         assert len(t2["history"]) > len(t1["history"])
-    print("[PASS] Multi-turn /api/coach loop, tone selector & follow-up history continuity verified")
+    print("[PASS] Multi-turn /api/coach loop, reasoning chain, tone selector & history continuity verified")
 
     # 8. Verify live Streamable HTTP /mcp endpoint (for Claude Desktop/Code & ChatGPT MCP clients)
     with TestClient(server.app) as mcp_client:
