@@ -91,8 +91,8 @@ def _analyze_true_path_geometry(
         speed_in = d_in / dt_in
         speed_out = d_out / dt_out
 
-        # Ignore stationary hand tremor.
-        if min(d_in, d_out) < 4.0 or min(speed_in, speed_out) < 40.0:
+        # Ignore stationary hand tremor (require meaningful displacement & speed over ~80ms).
+        if min(d_in, d_out) < 8.0 or min(speed_in, speed_out) < 80.0:
             continue
 
         cos_theta = float(np.clip(np.dot(v_in, v_out) / (d_in * d_out), -1.0, 1.0))
@@ -516,16 +516,27 @@ def _build_mcp_transport_security() -> TransportSecuritySettings:
     )
 
 
-mcp_http_app = mcp_server.streamable_http_app(
-    streamable_http_path="/mcp",
-    stateless_http=True,
-    json_response=True,
-    transport_security=_build_mcp_transport_security(),
-)
+def _create_mcp_http_app() -> Any:
+    return mcp_server.streamable_http_app(
+        streamable_http_path="/mcp",
+        stateless_http=True,
+        json_response=True,
+        transport_security=_build_mcp_transport_security(),
+    )
+
+
+_active_mcp_http_app: Any = _create_mcp_http_app()
+
+
+async def _mcp_asgi_delegate(scope: Any, receive: Any, send: Any) -> None:
+    await _active_mcp_http_app(scope, receive, send)
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    global _active_mcp_http_app
+    # Build a fresh Streamable HTTP app + session manager per lifespan (supports restarts & repeated TestClient runs)
+    _active_mcp_http_app = _create_mcp_http_app()
     async with mcp_server.session_manager.run():
         yield
 
@@ -639,4 +650,4 @@ async def coach_replay(req: CoachRequest) -> dict[str, Any]:
 
 
 # Mount live Streamable HTTP MCP endpoint at /mcp (shares in-memory sessions & runs with the UI)
-app.mount("/", mcp_http_app)
+app.mount("/", _mcp_asgi_delegate)

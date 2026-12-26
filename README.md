@@ -82,9 +82,10 @@ cp .env.example .env
 # Add your LLM_API_KEY (or OPENAI_API_KEY / GEMINI_API_KEY) and LLM_MODEL to .env
 ```
 
-Run the deterministic smoke test (verifies all 3 MCP tools, `ToolError` paths, and multi-turn coach history):
+Run the full automated test suite (28 tests across physics invariants, JS↔Python Kalman parity, agent resilience, `/mcp` protocol/security, and Playwright E2E browser flow) plus the smoke test:
 
 ```bash
+.venv/bin/pytest -v tests/
 .venv/bin/python test_smoke.py
 ```
 
