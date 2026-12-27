@@ -235,11 +235,12 @@ class ClassifierKF:
             r_hat = max(self.r0, m2 - p_pred)
             self.r_scale = r_hat / self.r0
             label = "storm"
+            var_nu = max(1e-12, m2 - mean_nu * mean_nu)
             if len(self.nu_hist) == self.nu_hist.maxlen and self.r_scale < 2.0:
                 self.storm = False
                 self.r_scale = 1.0
                 label = "calm"
-            elif len(self.nu_hist) >= 6 and abs(mean_nu) > 3.0 * math.sqrt(m2 / len(self.nu_hist)):
+            elif len(self.nu_hist) >= 6 and abs(mean_nu) > 3.0 * math.sqrt(var_nu / len(self.nu_hist)):
                 self.q_scale = max(self.q_scale, 8.0)
                 label = "storm+drift"
             self._upd(v, self.r0 * self.r_scale)

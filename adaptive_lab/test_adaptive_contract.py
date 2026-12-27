@@ -1010,11 +1010,7 @@ def test_classifier_heteroscedastic_storm_beats_vanilla_across_100_seeds() -> No
 
 
 def test_classifier_unseen_storm_with_embedded_shift() -> None:
-    """Out-of-sample compound generator (variance storm + embedded level shift) exposes storm+drift blind spot honestly.
-
-    Unseen during prototype threshold hand-tuning: verifies deterministic execution, storm detection,
-    finite causal/lag-1 RMSEs, and clean calm-tail recovery without tuning thresholds to the test.
-    """
+    """Out-of-sample compound generator (variance storm + embedded level shift) triggers storm + storm+drift and recovers cleanly."""
     res = server.fetch_and_benchmark_stream(
         source_url="preset:storm_embedded_shift",
         base_q=0.05,
@@ -1027,11 +1023,13 @@ def test_classifier_unseen_storm_with_embedded_shift() -> None:
     assert res["points"] == 260
     assert res["adaptive_rmse"] > 0 and res["adaptive_lag1_rmse"] > 0
     assert res["vanilla_rmse"] > 0
-    # Must detect the variance storm, inflate R, and settle cleanly on the calm recovery tail
+    # Must detect both the variance storm and the embedded level shift (storm+drift), then recover cleanly
     assert res["label_counts"].get("storm", 0) >= 10
+    assert res["label_counts"].get("storm+drift", 0) >= 1
     assert res["peak_r_scale"] > 2.0
+    assert res["peak_q_scale"] > 5.0
     assert res["final_r_scale"] == 1.0
     assert res["stream_summary"]["net_drift"] == pytest.approx(14.0, abs=3.0)
-    assert "STORM" in res["compact_packet"]
+    assert "STORM+DRIFT" in res["compact_packet"]
 
 
