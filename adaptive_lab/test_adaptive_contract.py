@@ -39,7 +39,7 @@ class _FakeHTTPResponse:
 
 
 def test_adaptive_beats_vanilla_on_regime_shift() -> None:
-    """NIS-Adaptive KF beats Vanilla KF on regime shifts, inflates q_scale > 1.5, and saves >70% tokens."""
+    """Two-tick NIS-Adaptive KF beats Vanilla KF on regime shifts, inflates q_scale > 1.5, and saves >70% tokens."""
     demo_series = kalman_adaptive.generate_regime_shift_demo(seed=42)
     result = kalman_adaptive.run_adaptive_benchmark(
         demo_series,
@@ -47,6 +47,7 @@ def test_adaptive_beats_vanilla_on_regime_shift() -> None:
         r=1.0,
         max_events=8,
         nis_threshold=3.84,
+        filter_mode="two_tick",
         source_url="preset:regime_shift_demo",
     )
 
@@ -279,12 +280,13 @@ def test_prefab_dashboard_serializes(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "$prefab" in serialized
     assert "view" in serialized and isinstance(serialized["view"], dict)
 
-    # Confirm serialized JSON contains our charts, drift summary, debounced windows, and settled badge
+    # Confirm serialized JSON contains our charts, drift summary, debounced windows, active mode, and settled badge
     blob = json.dumps(serialized)
     assert "LineChart" in blob
     assert "BarChart" in blob
     assert "q_scale" in blob
     assert "NIS-Adaptive KF" in blob
+    assert "mode: classifier" in blob
     assert "net_drift=" in blob
     assert "Surprise Windows" in blob
     # final_q_scale decayed to 1.0x -> badge must report Settled After Shift, not Regime Shift Active
@@ -385,13 +387,14 @@ def test_ndbc_txt_filters_mm_and_sorts_ascending() -> None:
 
 
 def test_boss_fight_preset_triggers_both_drift_and_spikes() -> None:
-    """preset:boss_fight_demo runs end-to-end, captures both drift & spikes, Adaptive beats Vanilla, and saves >70% tokens."""
+    """preset:boss_fight_demo (two_tick mode) captures both drift & spikes, beats Vanilla, and saves >70% tokens."""
     res = server.fetch_and_benchmark_stream(
         source_url="preset:boss_fight_demo",
         base_q=0.05,
         r=1.0,
         max_events=8,
         nis_threshold=3.84,
+        filter_mode="two_tick",
     )
     assert isinstance(res, dict)
     assert res["source_meta"] == {"format": "preset", "value_col": "value", "rows_dropped": 0}
@@ -428,7 +431,7 @@ def test_boss_fight_preset_triggers_both_drift_and_spikes() -> None:
 
 
 def test_heteroscedastic_storm_inflates_and_decays() -> None:
-    """preset:heteroscedastic_storm inflates q_scale > 2.0 during the storm and decays cleanly on calm recovery."""
+    """preset:heteroscedastic_storm (two_tick mode) inflates q_scale > 2.0 during the storm and decays on calm recovery."""
     res = server.fetch_and_benchmark_stream(
         source_url="preset:heteroscedastic_storm",
         base_q=0.05,
@@ -436,6 +439,7 @@ def test_heteroscedastic_storm_inflates_and_decays() -> None:
         max_events=8,
         nis_threshold=3.84,
         include_series=True,
+        filter_mode="two_tick",
     )
     assert isinstance(res, dict)
     assert res["source_meta"] == {"format": "preset", "value_col": "value", "rows_dropped": 0}
@@ -477,12 +481,14 @@ def test_event_storm_caps_returned_surprises_at_max_events() -> None:
 
 
 def test_streaming_kf_matches_batch_and_emits_debounced_window(tmp_path: Path) -> None:
-    """O(1) StreamingAdaptiveKF persists mid-stream, debounces consecutive high-NIS ticks, and decays cleanly."""
+    """O(1) StreamingAdaptiveKF (two_tick mode) persists mid-stream, debounces high-NIS ticks, and decays cleanly."""
     # Calm baseline (0..19 at 10.0) -> 3-tick+ step jump (20..49 at 45.0) -> calm recovery
     stream_values = [10.0] * 20 + [45.0] * 30
     state_file = tmp_path / "stream_states.json"
 
-    kf = kalman_adaptive.StreamingAdaptiveKF(base_q=0.02, r=1.0, nis_threshold=3.84)
+    kf = kalman_adaptive.StreamingAdaptiveKF(
+        base_q=0.02, r=1.0, nis_threshold=3.84, filter_mode="two_tick"
+    )
     outputs: list[dict] = []
 
     # Feed through calm baseline and first 2 ticks of the step jump (mid-window!)
@@ -543,7 +549,9 @@ def test_streaming_kf_matches_batch_and_emits_debounced_window(tmp_path: Path) -
 
     # Cross-check against batch run_adaptive_benchmark on the exact same series
     batch_series = [{"t": float(i), "value": v} for i, v in enumerate(stream_values)]
-    batch_res = kalman_adaptive.run_adaptive_benchmark(batch_series, base_q=0.02, r=1.0, nis_threshold=3.84)
+    batch_res = kalman_adaptive.run_adaptive_benchmark(
+        batch_series, base_q=0.02, r=1.0, nis_threshold=3.84, filter_mode="two_tick"
+    )
     assert abs(outputs[-1]["estimate"] - batch_res["timeline"][-1]["adaptive"]) < 0.25
     assert batch_res["stream_summary"]["total_surprises"] == 1
 
@@ -721,17 +729,20 @@ def test_epoch_timestamps_stay_distinct_in_compact_packet() -> None:
 
 
 def test_streaming_matches_batch_exactly_on_full_preset_and_guards_1tick_glitch() -> None:
-    """StreamingAdaptiveKF matches batch output bit-for-bit across all 250 boss_fight ticks and guards 1-tick glitches."""
+    """StreamingAdaptiveKF (two_tick mode) matches batch bit-for-bit across boss_fight and guards 1-tick glitches."""
     series = data_loaders.generate_boss_fight_demo(seed=77)
     batch = kalman_adaptive.run_adaptive_benchmark(
         series,
         base_q=0.05,
         r=1.0,
         nis_threshold=3.84,
+        filter_mode="two_tick",
         source_url="preset:boss_fight_demo",
     )
 
-    kf = kalman_adaptive.StreamingAdaptiveKF(base_q=0.05, r=1.0, nis_threshold=3.84)
+    kf = kalman_adaptive.StreamingAdaptiveKF(
+        base_q=0.05, r=1.0, nis_threshold=3.84, filter_mode="two_tick"
+    )
     stream_out = [kf.step(pt["value"], t=pt["t"]) for pt in series]
 
     # Exact tick-by-tick parity on (estimate, nis, q_scale) across all 250 points
@@ -870,4 +881,157 @@ def test_save_without_timeline_returns_warning(
     # Refused writes are returned unchanged (string), with no warning attached
     denied = server.manage_filter_profiles(action="create", profile_id="z", payload=no_id)
     assert isinstance(denied, str) and denied.startswith("PERMISSION_DENIED:")
+
+
+def test_classifier_triggers_each_semantic_label() -> None:
+    """ClassifierKF emits glitch, shift, storm, and ramp labels on their expected scenarios & in compact_packet."""
+    # 1. Glitch: calm baseline with a single-tick +16 spike
+    glitch_series = [
+        {"t": float(t), "value": 20.0 + (16.0 if t == 25 else 0.0), "truth": 20.0}
+        for t in range(50)
+    ]
+    g_res = kalman_adaptive.run_adaptive_benchmark(
+        glitch_series, base_q=0.05, r=1.0, filter_mode="classifier"
+    )
+    assert g_res["label_counts"].get("glitch", 0) >= 1
+    assert "GLITCH" in g_res["compact_packet"]
+    assert g_res["adaptive_lag1_rmse"] <= g_res["adaptive_rmse"]
+
+    # 2. Shift: calm baseline followed by sustained +20 step jump
+    shift_series = [
+        {"t": float(t), "value": 10.0 if t < 25 else 30.0, "truth": 10.0 if t < 25 else 30.0}
+        for t in range(60)
+    ]
+    sh_res = kalman_adaptive.run_adaptive_benchmark(
+        shift_series, base_q=0.05, r=1.0, filter_mode="classifier"
+    )
+    assert sh_res["label_counts"].get("shift", 0) >= 1
+    assert "SHIFT" in sh_res["compact_packet"]
+    assert sh_res["adaptive_rmse"] < sh_res["vanilla_rmse"]
+    assert sh_res["adaptive_lag1_rmse"] <= sh_res["adaptive_rmse"]
+
+    # 3. Storm: heteroscedastic noise storm (same mean, ~10x higher variance)
+    storm_series = data_loaders.generate_heteroscedastic_storm_demo(seed=42)
+    st_res = kalman_adaptive.run_adaptive_benchmark(
+        storm_series, base_q=0.05, r=1.0, filter_mode="classifier"
+    )
+    assert st_res["label_counts"].get("storm", 0) >= 10
+    assert st_res["peak_r_scale"] > 2.0
+    assert st_res["final_r_scale"] == 1.0
+    assert "STORM" in st_res["compact_packet"]
+    assert st_res["adaptive_rmse"] < st_res["vanilla_rmse"]
+
+    # 4. Ramp: sustained +0.6/step linear ramp after calm baseline
+    ramp_series = [
+        {
+            "t": float(t),
+            "value": 10.0 if t < 20 else 10.0 + 0.6 * (t - 19),
+            "truth": 10.0 if t < 20 else 10.0 + 0.6 * (t - 19),
+        }
+        for t in range(80)
+    ]
+    rp_res = kalman_adaptive.run_adaptive_benchmark(
+        ramp_series, base_q=0.05, r=1.0, filter_mode="classifier"
+    )
+    assert rp_res["label_counts"].get("ramp", 0) >= 5
+    assert rp_res["peak_q_scale"] > 1.5
+    assert "RAMP" in rp_res["compact_packet"]
+    assert rp_res["adaptive_rmse"] < rp_res["vanilla_rmse"]
+
+
+def test_classifier_batch_vs_streaming_exact_parity() -> None:
+    """Batch and StreamingAdaptiveKF (filter_mode='classifier') produce identical (estimate, label, revised_prev) on every tick."""
+    series = data_loaders.generate_boss_fight_demo(seed=77)
+    batch = kalman_adaptive.run_adaptive_benchmark(
+        series,
+        base_q=0.05,
+        r=1.0,
+        filter_mode="classifier",
+        source_url="preset:boss_fight_demo",
+    )
+
+    kf = kalman_adaptive.StreamingAdaptiveKF(base_q=0.05, r=1.0, filter_mode="classifier")
+    stream_out: list[dict] = []
+    for idx, pt in enumerate(series):
+        # Exercise full serialization/deserialization mid-stream right when pending is active (t=131)
+        if idx == 132:
+            snap = kf.to_dict()
+            kf = kalman_adaptive.StreamingAdaptiveKF.from_dict(snap)
+        stream_out.append(kf.step(pt["value"], t=pt["t"]))
+
+    # Reconstruct lag-1 hindsight array from streaming revised_prev_exact
+    stream_lag1 = [row["estimate_exact"] for row in stream_out]
+    for k, row in enumerate(stream_out):
+        if row["revised_prev_exact"] is not None and k > 0:
+            stream_lag1[k - 1] = row["revised_prev_exact"]
+
+    for k, (s_row, b_row) in enumerate(zip(stream_out, batch["timeline"])):
+        assert s_row["estimate"] == b_row["adaptive"], f"Causal estimate mismatch at t={k}"
+        assert s_row["label"] == b_row["label"], f"Label mismatch at t={k}"
+        assert round(stream_lag1[k], 3) == b_row["adaptive_lag1"], f"Lag-1 estimate mismatch at t={k}"
+        assert s_row["nis"] == b_row["nis"], f"NIS mismatch at t={k}"
+        assert s_row["q_scale"] == b_row["q_scale"], f"q_scale mismatch at t={k}"
+        assert s_row["r_scale"] == b_row["r_scale"], f"r_scale mismatch at t={k}"
+
+    # Verify both glitch and shift are classified and hindsight lag-1 beats or matches causal
+    assert batch["label_counts"].get("glitch", 0) >= 1
+    assert batch["label_counts"].get("shift", 0) >= 1
+    assert batch["adaptive_lag1_rmse"] <= batch["adaptive_rmse"]
+
+
+def test_classifier_heteroscedastic_storm_beats_vanilla_across_100_seeds() -> None:
+    """Across 100 random seeds, ClassifierKF beats Vanilla KF on heteroscedastic_storm on the majority of seeds."""
+    causal_wins = 0
+    lag1_wins = 0
+    vanilla_sum = 0.0
+    causal_sum = 0.0
+    lag1_sum = 0.0
+
+    for seed in range(100):
+        series = data_loaders.generate_heteroscedastic_storm_demo(seed=seed)
+        res = kalman_adaptive.run_adaptive_benchmark(
+            series, base_q=0.05, r=1.0, filter_mode="classifier"
+        )
+        v_rmse = res["vanilla_rmse"]
+        c_rmse = res["adaptive_rmse"]
+        l_rmse = res["adaptive_lag1_rmse"]
+        vanilla_sum += v_rmse
+        causal_sum += c_rmse
+        lag1_sum += l_rmse
+        if c_rmse < v_rmse:
+            causal_wins += 1
+        if l_rmse < v_rmse:
+            lag1_wins += 1
+
+    assert causal_wins >= 80, f"Expected ClassifierKF causal to beat Vanilla on >=80/100 seeds, got {causal_wins}"
+    assert lag1_wins >= 80, f"Expected ClassifierKF lag-1 to beat Vanilla on >=80/100 seeds, got {lag1_wins}"
+    assert (causal_sum / 100.0) < (vanilla_sum / 100.0)
+    assert (lag1_sum / 100.0) < (vanilla_sum / 100.0)
+
+
+def test_classifier_unseen_storm_with_embedded_shift() -> None:
+    """Out-of-sample compound generator (variance storm + embedded level shift) exposes storm+drift blind spot honestly.
+
+    Unseen during prototype threshold hand-tuning: verifies deterministic execution, storm detection,
+    finite causal/lag-1 RMSEs, and clean calm-tail recovery without tuning thresholds to the test.
+    """
+    res = server.fetch_and_benchmark_stream(
+        source_url="preset:storm_embedded_shift",
+        base_q=0.05,
+        r=1.0,
+        filter_mode="classifier",
+        include_series=True,
+    )
+    assert isinstance(res, dict)
+    assert res["filter_mode"] == "classifier"
+    assert res["points"] == 260
+    assert res["adaptive_rmse"] > 0 and res["adaptive_lag1_rmse"] > 0
+    assert res["vanilla_rmse"] > 0
+    # Must detect the variance storm, inflate R, and settle cleanly on the calm recovery tail
+    assert res["label_counts"].get("storm", 0) >= 10
+    assert res["peak_r_scale"] > 2.0
+    assert res["final_r_scale"] == 1.0
+    assert res["stream_summary"]["net_drift"] == pytest.approx(14.0, abs=3.0)
+    assert "STORM" in res["compact_packet"]
+
 

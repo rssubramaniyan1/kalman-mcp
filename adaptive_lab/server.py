@@ -17,12 +17,12 @@ from prefab_ui.app import PrefabApp
 
 try:
     from .data_loaders import load_time_series
-    from .kalman_adaptive import run_adaptive_benchmark
+    from .kalman_adaptive import FilterMode, run_adaptive_benchmark
     from .storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
     from .ui_prefab import build_adaptive_comparison_ui
 except ImportError:
     from data_loaders import load_time_series
-    from kalman_adaptive import run_adaptive_benchmark
+    from kalman_adaptive import FilterMode, run_adaptive_benchmark
     from storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
     from ui_prefab import build_adaptive_comparison_ui
 
@@ -82,9 +82,15 @@ def fetch_and_benchmark_stream(
     token_budget: int | None = None,
     include_compact_packet: bool = True,
     include_series: bool = False,
+    filter_mode: FilterMode = "classifier",
 ) -> dict[str, Any] | str:
-    """Fetch a live public telemetry stream or built-in preset, compare Vanilla KF vs. NIS-Adaptive KF,
+    """Fetch a live public telemetry stream or built-in preset, compare Vanilla KF vs. Adaptive KF,
     and return a compact LLM-ready summary + surprise windows + overflow_bucket + compact_packet.
+
+    `filter_mode`:
+      - `"classifier"` (default): causal surprise classifier (`glitch`, `shift`, `storm`, `ramp`,
+        `storm+drift`) reporting both causal (0-tick lag) and confirmed (`lag1`) RMSEs.
+      - `"two_tick"`: 2-tick NIS persistence Q-scaling filter.
 
     Full timelines are cached server-side for `render_adaptive_dashboard` and `inspect_window`
     so default LLM responses stay smaller than the verbose-JSON raw stream (not always smaller than
@@ -107,6 +113,7 @@ def fetch_and_benchmark_stream(
             r=r,
             max_events=max_events,
             nis_threshold=nis_threshold,
+            filter_mode=filter_mode,
             token_budget=token_budget,
             include_compact_packet=include_compact_packet,
             source_url=source_url.strip(),
@@ -114,7 +121,8 @@ def fetch_and_benchmark_stream(
     except ValueError as exc:
         return (
             f"BENCHMARK_ERROR: {exc} "
-            f"Next step: Ensure base_q > 0, r > 0, nis_threshold > 0, max_events >= 1, and retry."
+            f"Next step: Ensure base_q > 0, r > 0, nis_threshold > 0, max_events >= 1, "
+            f"filter_mode in ('classifier', 'two_tick'), and retry."
         )
 
     full_result["source_meta"] = source_meta

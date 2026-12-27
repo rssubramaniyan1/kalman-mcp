@@ -73,7 +73,9 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
 
     vanilla_rmse = float(profile.get("vanilla_rmse", 0.0))
     adaptive_rmse = float(profile.get("adaptive_rmse", 0.0))
+    adaptive_lag1_rmse = float(profile.get("adaptive_lag1_rmse", adaptive_rmse))
     improvement_pct = float(profile.get("rmse_improvement_pct", 0.0))
+    lag1_improvement_pct = float(profile.get("lag1_rmse_improvement_pct", improvement_pct))
 
     tok_comp: dict[str, Any] = dict(profile.get("token_compression") or {})
     raw_tokens = int(tok_comp.get("raw_tokens_est", profile.get("raw_tokens", 0)))
@@ -86,6 +88,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
     codec_extra_pct = float(tok_comp.get("codec_extra_savings_pct", 0.0))
 
     summary: dict[str, Any] = dict(profile.get("stream_summary") or {})
+    filter_mode = str(profile.get("filter_mode", summary.get("filter_mode", "classifier")))
     start_estimate = float(summary.get("start_estimate", 0.0))
     current_estimate = float(summary.get("current_estimate", 0.0))
     net_drift = float(summary.get("net_drift", current_estimate - start_estimate))
@@ -98,6 +101,8 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
 
     peak_q_scale = float(profile.get("peak_q_scale", 1.0))
     final_q_scale = float(profile.get("final_q_scale", 1.0))
+    peak_r_scale = float(profile.get("peak_r_scale", summary.get("peak_r_scale", 1.0)))
+    final_r_scale = float(profile.get("final_r_scale", summary.get("final_r_scale", 1.0)))
     error_metric = str(profile.get("error_metric", "ground_truth_rmse"))
 
     timeline: list[dict[str, Any]] = list(profile.get("timeline") or [])
@@ -170,12 +175,13 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
             with Row(gap=2, align="center", justify="between"):
                 H3(f"Kalman Adaptive Lab · {profile_id}", code=True)
                 with Row(gap=2):
+                    Badge(f"mode: {filter_mode}", variant="info")
                     if budget_applied:
                         Badge(f"Budget Active · NIS>{eff_nis_threshold}", variant="info")
                     Badge(f"regime: {regime_status}", variant="outline")
                     Badge(f"{points} samples", variant="secondary")
             Muted(
-                f"source={source_url}  |  base_q={base_q}  |  r={r}  |  {thresh_note}  |  metric={error_metric}",
+                f"source={source_url}  |  mode={filter_mode}  |  base_q={base_q}  |  r={r}  |  {thresh_note}  |  metric={error_metric}",
                 code=True,
             )
 
@@ -187,7 +193,13 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                 with CardContent():
                     with Column(gap=2):
                         H3(f"{adaptive_rmse:.3f} vs {vanilla_rmse:.3f}", code=True)
-                        Muted("Adaptive (#00ff41) vs Vanilla (#f59e0b)")
+                        if filter_mode == "classifier":
+                            Muted(
+                                f"Causal: {adaptive_rmse:.3f} ({improvement_pct:+.1f}%)  |  Lag-1: {adaptive_lag1_rmse:.3f} ({lag1_improvement_pct:+.1f}%)",
+                                code=True,
+                            )
+                        else:
+                            Muted("Adaptive (#00ff41) vs Vanilla (#f59e0b)")
                         Badge(rmse_badge_label, variant=rmse_badge_variant)
 
             with Card(css_class=card_cls):
@@ -203,24 +215,23 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
 
             with Card(css_class=card_cls):
                 with CardHeader():
-                    CardTitle("Peak Q Adaptation")
+                    CardTitle("Peak Q / R Adaptation")
                 with CardContent():
                     with Column(gap=2):
-                        H3(f"{peak_q_scale:.1f}× peak", code=True)
+                        H3(f"Q {peak_q_scale:.1f}×  ·  R {peak_r_scale:.1f}×", code=True)
                         Muted(
-                            f"Decayed to {final_q_scale:.1f}×  ·  {returned_surprises}/{total_surprises} surprise windows",
+                            f"Final Q {final_q_scale:.1f}× / R {final_r_scale:.1f}×  ·  {returned_surprises}/{total_surprises} surprise windows",
                             code=True,
                         )
-                        Badge(
-                            "Regime Shift Active"
-                            if final_q_scale > 1.5
-                            else ("Settled After Shift" if peak_q_scale > 1.5 else "Calm Regime"),
-                            variant=(
-                                "warning"
-                                if final_q_scale > 1.5
-                                else ("success" if peak_q_scale > 1.5 else "secondary")
-                            ),
-                        )
+                        if regime_status == "active_storm" or final_r_scale >= 2.0:
+                            status_lbl, status_var = "Storm Active", "warning"
+                        elif final_q_scale > 1.5:
+                            status_lbl, status_var = "Regime Shift Active", "warning"
+                        elif peak_q_scale > 1.5 or peak_r_scale >= 2.0:
+                            status_lbl, status_var = "Settled After Shift", "success"
+                        else:
+                            status_lbl, status_var = "Calm Regime", "secondary"
+                        Badge(status_lbl, variant=status_var)
 
         # 2. Main LineChart: Raw (#334155) vs Vanilla KF (#f59e0b) vs NIS-Adaptive KF (#00ff41)
         with Card(css_class=card_cls):
@@ -386,13 +397,22 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                                 if dur_pts > 1
                                 else f"t={t_peak} (1 pt)"
                             )
+                            sem_lbl = str(ev.get("label") or "").strip()
                             sev_variant = "destructive" if peak_nis >= 15.0 else "success"
+                            lbl_variant = (
+                                "destructive"
+                                if sem_lbl in ("SHIFT", "STORM+DRIFT")
+                                else ("warning" if sem_lbl in ("GLITCH", "STORM") else "info")
+                            )
                             with Row(gap=3, align="center", justify="between"):
                                 Text(
                                     f"{window_str}  |  raw={raw_peak} vs exp={expected_peak}  |  q_scale={peak_q}×",
                                     code=True,
                                 )
-                                Badge(f"peak NIS {peak_nis:.2f}", variant=sev_variant)
+                                with Row(gap=2):
+                                    if sem_lbl:
+                                        Badge(sem_lbl, variant=lbl_variant)
+                                    Badge(f"peak NIS {peak_nis:.2f}", variant=sev_variant)
 
                     # Hierarchical Overflow Bucket Callout (Zero Silent Loss)
                     if overflow_bucket and int(overflow_bucket.get("count", 0)) > 0:

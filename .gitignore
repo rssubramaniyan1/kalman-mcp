@@ -5,3 +5,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 *.mp4
+
+adaptive_lab/benchmarks/data/
+*.csv.gz
+*.parquet

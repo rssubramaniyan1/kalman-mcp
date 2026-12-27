@@ -24,6 +24,7 @@ PRESET_REGIME_SHIFT = "preset:regime_shift_demo"
 PRESET_BOSS_FIGHT = "preset:boss_fight_demo"
 PRESET_HETEROSCEDASTIC_STORM = "preset:heteroscedastic_storm"
 PRESET_EVENT_STORM = "preset:event_storm"
+PRESET_STORM_EMBEDDED_SHIFT = "preset:storm_embedded_shift"
 HTTP_TIMEOUT_S = 10.0
 
 _COORD_META_COLS = {
@@ -150,6 +151,31 @@ def generate_event_storm_demo(seed: int = 42) -> list[dict[str, float]]:
                 "t": float(t),
                 "value": round(level + jitter, 4),
                 "truth": round(level, 4),
+            }
+        )
+    return series
+
+
+def generate_storm_with_embedded_shift_demo(seed: int = 42) -> list[dict[str, float]]:
+    """Out-of-sample compound generator: variance storm containing an embedded level shift.
+
+    Unseen during threshold hand-tuning:
+      - t =   0..59 : calm baseline at 30.0 (sigma = 0.45)
+      - t =  60..119: variance storm around 30.0 (sigma = 3.6)
+      - t = 120..179: embedded +14.0 level shift to 44.0 while storm continues (sigma = 3.6)
+      - t = 180..259: calm recovery at 44.0 (sigma = 0.45)
+    """
+    rng = np.random.default_rng(seed)
+    series: list[dict[str, float]] = []
+    for t in range(260):
+        truth = 30.0 if t < 120 else 44.0
+        sigma = 3.6 if 60 <= t < 180 else 0.45
+        val = truth + float(rng.normal(0.0, sigma))
+        series.append(
+            {
+                "t": float(t),
+                "value": round(val, 4),
+                "truth": round(truth, 4),
             }
         )
     return series
@@ -520,6 +546,10 @@ def load_time_series(
 
     if src == PRESET_EVENT_STORM:
         pts = generate_event_storm_demo()
+        return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
+
+    if src == PRESET_STORM_EMBEDDED_SHIFT:
+        pts = generate_storm_with_embedded_shift_demo()
         return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
 
     parsed = urllib.parse.urlparse(src)
