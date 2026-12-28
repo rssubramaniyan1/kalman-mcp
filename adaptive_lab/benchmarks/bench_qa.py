@@ -1200,11 +1200,13 @@ def _call_llm_single_question(
     allowed_bundles: dict[str, StreamBundle],
     allow_inspect: bool,
     temperature: float,
+    max_tokens: int = 2048,
     max_tool_turns: int = 4,
 ) -> dict[str, Any]:
     total_prompt_tok = 0
     total_completion_tok = 0
     tool_calls_log: list[dict[str, Any]] = []
+    last_finish_reason: str | None = None
 
     with httpx.Client(timeout=180.0) as client:
         if provider == "anthropic":
@@ -1219,7 +1221,7 @@ def _call_llm_single_question(
             for _ in range(max_tool_turns + 1):
                 body: dict[str, Any] = {
                     "model": model,
-                    "max_tokens": 256,
+                    "max_tokens": max_tokens,
                     "temperature": temperature,
                     "system": SYSTEM_PROMPT,
                     "messages": messages,
@@ -1232,11 +1234,13 @@ def _call_llm_single_question(
                         "reply": "",
                         "error": f"HTTP {resp.status_code}: {resp.text[:240]}",
                         "not_runnable": _is_context_overflow_error(resp.status_code, resp.text),
+                        "finish_reason": None,
                         "prompt_tokens": total_prompt_tok,
                         "completion_tokens": total_completion_tok,
                         "tool_calls": tool_calls_log,
                     }
                 data = resp.json()
+                last_finish_reason = data.get("stop_reason")
                 usage = data.get("usage") or {}
                 total_prompt_tok += int(usage.get("input_tokens", 0))
                 total_completion_tok += int(usage.get("output_tokens", 0))
@@ -1271,6 +1275,7 @@ def _call_llm_single_question(
                 "reply": final_text,
                 "error": None,
                 "not_runnable": False,
+                "finish_reason": last_finish_reason,
                 "prompt_tokens": total_prompt_tok,
                 "completion_tokens": total_completion_tok,
                 "tool_calls": tool_calls_log,
@@ -1290,7 +1295,7 @@ def _call_llm_single_question(
         for _ in range(max_tool_turns + 1):
             body = {
                 "model": model,
-                "max_tokens": 256,
+                "max_tokens": max_tokens,
                 "messages": messages,
             }
             # Reasoning models (o1/o3/o4) disallow temperature=0; send temperature when supported
@@ -1305,6 +1310,7 @@ def _call_llm_single_question(
                     "reply": "",
                     "error": f"HTTP {resp.status_code}: {resp.text[:240]}",
                     "not_runnable": _is_context_overflow_error(resp.status_code, resp.text),
+                    "finish_reason": None,
                     "prompt_tokens": total_prompt_tok,
                     "completion_tokens": total_completion_tok,
                     "tool_calls": tool_calls_log,
@@ -1314,7 +1320,9 @@ def _call_llm_single_question(
             total_prompt_tok += int(usage.get("prompt_tokens", 0))
             total_completion_tok += int(usage.get("completion_tokens", 0))
 
-            msg = (data.get("choices") or [{}])[0].get("message") or {}
+            choice0 = (data.get("choices") or [{}])[0]
+            last_finish_reason = choice0.get("finish_reason")
+            msg = choice0.get("message") or {}
             final_text = (msg.get("content") or "").strip()
             tcs = msg.get("tool_calls") or []
             if not tcs or not allow_inspect:
@@ -1348,6 +1356,7 @@ def _call_llm_single_question(
             "reply": final_text,
             "error": None,
             "not_runnable": False,
+            "finish_reason": last_finish_reason,
             "prompt_tokens": total_prompt_tok,
             "completion_tokens": total_completion_tok,
             "tool_calls": tool_calls_log,
@@ -1490,6 +1499,7 @@ def run_live_benchmark(
     enc: tiktoken.Encoding,
     repeats_c2_to_6: int,
     temperature: float,
+    max_tokens: int,
     context_limit: int,
     results_out: Path,
 ) -> str:
@@ -1556,6 +1566,7 @@ def run_live_benchmark(
                     allowed_bundles=allowed_b,
                     allow_inspect=allow_inspect,
                     temperature=temperature,
+                    max_tokens=max_tokens,
                 )
 
                 if call["not_runnable"] and cond_key == "raw_csv":
@@ -1612,6 +1623,7 @@ def run_live_benchmark(
                     "parsed": grade.get("parsed"),
                     "correct": ok,
                     "not_runnable": False,
+                    "finish_reason": call.get("finish_reason"),
                     "error": call["error"],
                     "prompt_tokens": p_tok,
                     "completion_tokens": c_tok,
@@ -1829,6 +1841,7 @@ def main() -> None:
     parser.add_argument("--results-out", type=Path, default=DEFAULT_RESULTS_PATH, help="Full run results JSON path.")
     parser.add_argument("--repeats", type=int, default=3, help="Repeats for Conditions 2-6 (Condition 1 always runs once; default: 3).")
     parser.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature (default: 0.0).")
+    parser.add_argument("--max-tokens", type=int, default=2048, help="Max completion tokens per turn, including reasoning tokens (default: 2048).")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N questions for a cheap smoke test.")
     parser.add_argument("--max-context-tokens", type=int, default=None, help="Override model context limit for Condition 1 not-runnable check.")
     parser.add_argument("--provider", type=str, default=None, help="Optional override: 'openai' or 'anthropic'.")
@@ -1901,6 +1914,7 @@ def main() -> None:
         enc=enc,
         repeats_c2_to_6=max(1, args.repeats),
         temperature=args.temperature,
+        max_tokens=max(64, args.max_tokens),
         context_limit=context_limit,
         results_out=args.results_out,
     )
