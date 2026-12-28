@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "generated_from": "raw NAB CSVs + labels/combined_windows.json (locked before packet generation)",
+  "holdout_streams": [
+    "realKnownCause/nyc_taxi.csv",
+    "realKnownCause/ambient_temperature_system_failure.csv",
+    "realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv",
+    "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv",
+    "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv",
+    "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv",
+    "realAWSCloudwatch/ec2_network_in_5abac7.csv",
+    "realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv",
+    "realAdExchange/exchange-2_cpc_results.csv",
+    "realAdExchange/exchange-2_cpm_results.csv",
+    "realAdExchange/exchange-4_cpc_results.csv",
+    "realTraffic/speed_7578.csv"
+  ],
+  "question_count": 20,
+  "questions": [
+    {
+      "id": "Q01",
+      "stream": "realKnownCause/nyc_taxi.csv",
+      "category": "largest_anomaly_date",
+      "answer_type": "date_in_window",
+      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', on what date (YYYY-MM-DD) does the single largest anomaly peak occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "ground_truth": "2014-11-02",
+      "valid_window": [
+        "2014-10-30 15:30:00",
+        "2014-11-03 22:30:00"
+      ],
+      "meta": {
+        "peak_ts": "2014-11-02 01:00:00",
+        "peak_val": 39197.0
+      }
+    },
+    {
+      "id": "Q02",
+      "stream": "realKnownCause/ambient_temperature_system_failure.csv",
+      "category": "largest_anomaly_date",
+      "answer_type": "date_in_window",
+      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single largest anomaly peak occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "ground_truth": "2013-12-22",
+      "valid_window": [
+        "2013-12-15 07:00:00",
+        "2013-12-30 09:00:00"
+      ],
+      "meta": {
+        "peak_ts": "2013-12-22 21:00:00",
+        "peak_val": 86.2232
+      }
+    },
+    {
+      "id": "Q03",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv",
+      "category": "largest_anomaly_date",
+      "answer_type": "date_in_window",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', on what date (YYYY-MM-DD) does the single largest anomaly peak occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "ground_truth": "2014-02-26",
+      "valid_window": [
+        "2014-02-26 13:45:00",
+        "2014-02-27 06:25:00"
+      ],
+      "meta": {
+        "peak_ts": "2014-02-26 22:05:00",
+        "peak_val": 2.344
+      }
+    },
+    {
+      "id": "Q04",
+      "stream": "realAdExchange/exchange-4_cpc_results.csv",
+      "category": "largest_anomaly_date",
+      "answer_type": "date_in_window",
+      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', on what date (YYYY-MM-DD) does the single largest anomaly peak occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "ground_truth": "2011-08-23",
+      "valid_window": [
+        "2011-08-22 05:15:01",
+        "2011-08-24 11:15:01"
+      ],
+      "meta": {
+        "peak_ts": "2011-08-23 08:15:01",
+        "peak_val": 3.1269
+      }
+    },
+    {
+      "id": "Q05",
+      "stream": "realAWSCloudwatch/ec2_network_in_5abac7.csv",
+      "category": "largest_anomaly_date",
+      "answer_type": "date_in_window",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', on what date (YYYY-MM-DD) does the single largest anomaly peak occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "ground_truth": "2014-03-12",
+      "valid_window": [
+        "2014-03-12 11:11:00",
+        "2014-03-13 06:51:00"
+      ],
+      "meta": {
+        "peak_ts": "2014-03-12 21:01:00",
+        "peak_val": 8285420.0
+      }
+    },
+    {
+      "id": "Q06",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv",
+      "category": "shift_direction",
+      "answer_type": "direction",
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', does the main regime shift move the metric 'up' or 'down' relative to its baseline? Return JSON {\"answer\": \"up\"} or {\"answer\": \"down\"}.",
+      "ground_truth": "up"
+    },
+    {
+      "id": "Q07",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv",
+      "category": "shift_magnitude",
+      "answer_type": "number",
+      "rel_tol": 0.15,
+      "abs_tol": 3.0,
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', approximately how large (positive numeric magnitude) is the net level shift from the initial baseline mean to the end-of-stream mean? Return JSON {\"answer\": <number>}.",
+      "ground_truth": 68.772,
+      "meta": {
+        "base_mean": 30.207,
+        "end_mean": 98.978
+      }
+    },
+    {
+      "id": "Q08",
+      "stream": "realTraffic/speed_7578.csv",
+      "category": "shift_direction",
+      "answer_type": "direction",
+      "question": "In 'realTraffic/speed_7578.csv', does the largest anomaly spike move traffic speed 'up' or 'down' relative to surrounding normal readings? Return JSON {\"answer\": \"up\"} or {\"answer\": \"down\"}.",
+      "ground_truth": "down"
+    },
+    {
+      "id": "Q09",
+      "stream": "realAdExchange/exchange-2_cpm_results.csv",
+      "category": "shift_direction",
+      "answer_type": "direction",
+      "question": "In 'realAdExchange/exchange-2_cpm_results.csv', does the largest anomaly peak move CPM 'up' or 'down' relative to the pre-incident level? Return JSON {\"answer\": \"up\"} or {\"answer\": \"down\"}.",
+      "ground_truth": "up"
+    },
+    {
+      "id": "Q10",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv",
+      "category": "shift_magnitude",
+      "answer_type": "number",
+      "rel_tol": 0.15,
+      "abs_tol": 2.0,
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', approximately how large (positive numeric magnitude) is the jump from the pre-incident level to the peak value during the largest anomaly? Return JSON {\"answer\": <number>}.",
+      "ground_truth": 24.472,
+      "meta": {
+        "pre_mean": 43.62,
+        "peak_val": 68.092
+      }
+    },
+    {
+      "id": "Q11",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv",
+      "category": "end_state",
+      "answer_type": "end_state",
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', is the stream at the end (final ~5% of readings) 'elevated' (>+0.5 baseline std), 'depressed' (<-0.5 baseline std), or 'near_baseline' relative to its initial baseline? Return JSON {\"answer\": \"elevated\"|\"depressed\"|\"near_baseline\"}.",
+      "ground_truth": "elevated",
+      "meta": {
+        "base_mean": 30.2065,
+        "end_mean": 98.9783,
+        "z_end": 4.004
+      }
+    },
+    {
+      "id": "Q12",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv",
+      "category": "end_state",
+      "answer_type": "end_state",
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', is the stream at the end (final ~5% of readings) 'elevated' (>+0.5 baseline std), 'depressed' (<-0.5 baseline std), or 'near_baseline' relative to its initial baseline? Return JSON {\"answer\": \"elevated\"|\"depressed\"|\"near_baseline\"}.",
+      "ground_truth": "depressed",
+      "meta": {
+        "base_mean": 46.4809,
+        "end_mean": 38.3097,
+        "z_end": -2.2
+      }
+    },
+    {
+      "id": "Q13",
+      "stream": "realKnownCause/nyc_taxi.csv",
+      "category": "end_state",
+      "answer_type": "end_state",
+      "question": "In 'realKnownCause/nyc_taxi.csv', is the stream at the end (final ~5% of readings) 'elevated' (>+0.5 baseline std), 'depressed' (<-0.5 baseline std), or 'near_baseline' relative to its initial baseline? Return JSON {\"answer\": \"elevated\"|\"depressed\"|\"near_baseline\"}.",
+      "ground_truth": "near_baseline",
+      "meta": {
+        "base_mean": 14405.8787,
+        "end_mean": 14156.1802,
+        "z_end": -0.037
+      }
+    },
+    {
+      "id": "Q14",
+      "stream": "realAdExchange/exchange-4_cpc_results.csv",
+      "category": "end_state",
+      "answer_type": "end_state",
+      "question": "In 'realAdExchange/exchange-4_cpc_results.csv', is the stream at the end (final ~5% of readings) 'elevated' (>+0.5 baseline std), 'depressed' (<-0.5 baseline std), or 'near_baseline' relative to its initial baseline? Return JSON {\"answer\": \"elevated\"|\"depressed\"|\"near_baseline\"}.",
+      "ground_truth": "elevated",
+      "meta": {
+        "base_mean": 0.0697,
+        "end_mean": 0.0983,
+        "z_end": 1.699
+      }
+    },
+    {
+      "id": "Q15",
+      "stream": "realKnownCause/ambient_temperature_system_failure.csv",
+      "category": "incident_extremum",
+      "answer_type": "number",
+      "rel_tol": 0.05,
+      "abs_tol": 1.0,
+      "question": "In 'realKnownCause/ambient_temperature_system_failure.csv', what is the minimum temperature value recorded during the incident between 2014-03-29 and 2014-04-20? Return JSON {\"answer\": <number>}.",
+      "ground_truth": 57.4584
+    },
+    {
+      "id": "Q16",
+      "stream": "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv",
+      "category": "incident_extremum",
+      "answer_type": "number",
+      "rel_tol": 0.05,
+      "abs_tol": 1000000.0,
+      "question": "In 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', what is the maximum disk write bytes value recorded during the incident on 2014-04-10? Return JSON {\"answer\": <number>}.",
+      "ground_truth": 863964000.0
+    },
+    {
+      "id": "Q17",
+      "stream": "realAdExchange/exchange-2_cpm_results.csv",
+      "category": "incident_extremum",
+      "answer_type": "number",
+      "rel_tol": 0.05,
+      "abs_tol": 0.02,
+      "question": "In 'realAdExchange/exchange-2_cpm_results.csv', what is the minimum CPM value recorded during the incident between 2011-07-24 and 2011-07-27? Return JSON {\"answer\": <number>}.",
+      "ground_truth": 0.00098
+    },
+    {
+      "id": "Q18",
+      "stream": "realTraffic/speed_7578.csv",
+      "category": "incident_extremum",
+      "answer_type": "number",
+      "rel_tol": 0.05,
+      "abs_tol": 1.5,
+      "question": "In 'realTraffic/speed_7578.csv', what is the minimum speed value recorded during the incident between 2015-09-16 16:00:00 and 2015-09-16 18:20:00? Return JSON {\"answer\": <number>}.",
+      "ground_truth": 1.0
+    },
+    {
+      "id": "Q19",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv",
+      "category": "anomaly_count",
+      "answer_type": "integer",
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', how many distinct major anomaly incidents occur after the initial baseline? Return JSON {\"answer\": <integer>}.",
+      "ground_truth": 2
+    },
+    {
+      "id": "Q20",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv",
+      "category": "anomaly_count",
+      "answer_type": "integer",
+      "question": "In 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', how many distinct major anomaly incidents occur after the initial baseline? Return JSON {\"answer\": <integer>}.",
+      "ground_truth": 1
+    }
+  ]
+}
