@@ -1,111 +1,26 @@
 {
-  "schema_version": 2,
-  "generated_from": "ALL 38 sorted NAB holdout streams (raw CSVs + labels/combined_windows.json; zero detector peeking)",
-  "holdout_stream_count": 38,
+  "schema_version": 3,
+  "generated_from": "ALL real NAB holdout streams (folders starting with 'real'; raw CSVs + labels/combined_windows.json; zero detector peeking)",
+  "holdout_stream_count": 31,
   "cap_per_stream_template": 4,
   "seed": 0,
-  "question_count": 294,
+  "question_count": 239,
   "counts_by_template": {
-    "T1": 76,
-    "T2": 73,
-    "T3": 33,
-    "T4": 38,
+    "T1": 46,
+    "T2": 69,
+    "T3": 27,
+    "T4": 31,
     "T5": 8,
     "T6": 23,
-    "T7": 38,
+    "T7": 30,
     "T8": 5
   },
-  "skip_count": 61,
+  "skip_count": 58,
   "skips": [
     {
-      "template": "T2",
-      "stream": "artificialNoAnomaly/art_daily_perfect_square_wave.csv",
-      "reason": "no_labelled_windows"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialNoAnomaly/art_daily_perfect_square_wave.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialNoAnomaly/art_daily_perfect_square_wave.csv",
-      "reason": "fewer_than_2_labelled_windows (found 0)"
-    },
-    {
-      "template": "T2",
-      "stream": "artificialNoAnomaly/art_daily_small_noise.csv",
-      "reason": "no_labelled_windows"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialNoAnomaly/art_daily_small_noise.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialNoAnomaly/art_daily_small_noise.csv",
-      "reason": "fewer_than_2_labelled_windows (found 0)"
-    },
-    {
-      "template": "T2",
-      "stream": "artificialNoAnomaly/art_noisy.csv",
-      "reason": "no_labelled_windows"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialNoAnomaly/art_noisy.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialNoAnomaly/art_noisy.csv",
-      "reason": "fewer_than_2_labelled_windows (found 0)"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialWithAnomaly/art_daily_flatmiddle.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialWithAnomaly/art_daily_flatmiddle.csv",
-      "reason": "fewer_than_2_labelled_windows (found 1)"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialWithAnomaly/art_daily_jumpsup.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialWithAnomaly/art_daily_jumpsup.csv",
-      "reason": "fewer_than_2_labelled_windows (found 1)"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialWithAnomaly/art_daily_nojump.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialWithAnomaly/art_daily_nojump.csv",
-      "reason": "fewer_than_2_labelled_windows (found 1)"
-    },
-    {
-      "template": "T3",
-      "stream": "artificialWithAnomaly/art_load_balancer_spikes.csv",
-      "reason": "first_20pct_median_is_zero"
-    },
-    {
-      "template": "T5",
-      "stream": "artificialWithAnomaly/art_load_balancer_spikes.csv",
-      "reason": "fewer_than_3_full_calendar_weeks (found 1)"
-    },
-    {
-      "template": "T6",
-      "stream": "artificialWithAnomaly/art_load_balancer_spikes.csv",
-      "reason": "fewer_than_2_labelled_windows (found 1)"
+      "template": "T1",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (15 dates)"
     },
     {
       "template": "T5",
@@ -118,6 +33,11 @@
       "reason": "fewer_than_3_full_calendar_weeks (found 1)"
     },
     {
+      "template": "T1",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (7 dates)"
+    },
+    {
       "template": "T5",
       "stream": "realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv",
       "reason": "fewer_than_3_full_calendar_weeks (found 1)"
@@ -136,6 +56,11 @@
       "template": "T6",
       "stream": "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv",
       "reason": "fewer_than_2_labelled_windows (found 1)"
+    },
+    {
+      "template": "T1",
+      "stream": "realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (2 dates)"
     },
     {
       "template": "T2",
@@ -153,6 +78,11 @@
       "reason": "fewer_than_2_labelled_windows (found 0)"
     },
     {
+      "template": "T1",
+      "stream": "realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (18 dates)"
+    },
+    {
       "template": "T3",
       "stream": "realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv",
       "reason": "first_20pct_median_is_zero"
@@ -168,6 +98,11 @@
       "reason": "fewer_than_2_labelled_windows (found 1)"
     },
     {
+      "template": "T1",
+      "stream": "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (15 dates)"
+    },
+    {
       "template": "T3",
       "stream": "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv",
       "reason": "first_20pct_median_is_zero"
@@ -178,9 +113,19 @@
       "reason": "fewer_than_3_full_calendar_weeks (found 1)"
     },
     {
+      "template": "T1",
+      "stream": "realAWSCloudwatch/ec2_network_in_5abac7.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (18 dates)"
+    },
+    {
       "template": "T5",
       "stream": "realAWSCloudwatch/ec2_network_in_5abac7.csv",
       "reason": "fewer_than_3_full_calendar_weeks (found 2)"
+    },
+    {
+      "template": "T1",
+      "stream": "realAWSCloudwatch/elb_request_count_8c0756.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (8 dates)"
     },
     {
       "template": "T5",
@@ -213,14 +158,29 @@
       "reason": "fewer_than_2_labelled_windows (found 1)"
     },
     {
+      "template": "T1",
+      "stream": "realKnownCause/cpu_utilization_asg_misconfiguration.csv#max",
+      "reason": "max_value_occurs_on_multiple_dates (33 dates)"
+    },
+    {
       "template": "T6",
       "stream": "realKnownCause/cpu_utilization_asg_misconfiguration.csv",
-      "reason": "fewer_than_2_labelled_windows (found 1)"
+      "reason": "p99_9_equals_stream_max"
+    },
+    {
+      "template": "T7",
+      "stream": "realKnownCause/cpu_utilization_asg_misconfiguration.csv",
+      "reason": "p99_equals_stream_max"
     },
     {
       "template": "T5",
       "stream": "realKnownCause/machine_temperature_system_failure.csv",
       "reason": "third_full_week_2013-W51_overlaps_labelled_window"
+    },
+    {
+      "template": "T1",
+      "stream": "realKnownCause/rogue_agent_key_updown.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (20 dates)"
     },
     {
       "template": "T3",
@@ -236,6 +196,11 @@
       "template": "T5",
       "stream": "realTraffic/TravelTime_387.csv",
       "reason": "third_full_week_2015-W31_overlaps_labelled_window"
+    },
+    {
+      "template": "T1",
+      "stream": "realTraffic/occupancy_6005.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (9 dates)"
     },
     {
       "template": "T5",
@@ -263,9 +228,24 @@
       "reason": "fewer_than_3_full_calendar_weeks (found 0)"
     },
     {
+      "template": "T1",
+      "stream": "realTweets/Twitter_volume_AMZN.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (2 dates)"
+    },
+    {
+      "template": "T1",
+      "stream": "realTweets/Twitter_volume_CRM.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (56 dates)"
+    },
+    {
       "template": "T5",
       "stream": "realTweets/Twitter_volume_CRM.csv",
       "reason": "third_full_week_2015-W12_overlaps_labelled_window"
+    },
+    {
+      "template": "T1",
+      "stream": "realTweets/Twitter_volume_FB.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (10 dates)"
     },
     {
       "template": "T5",
@@ -273,9 +253,19 @@
       "reason": "third_full_week_2015-W12_overlaps_labelled_window"
     },
     {
+      "template": "T1",
+      "stream": "realTweets/Twitter_volume_GOOG.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (7 dates)"
+    },
+    {
       "template": "T5",
       "stream": "realTweets/Twitter_volume_GOOG.csv",
       "reason": "third_full_week_2015-W12_overlaps_labelled_window"
+    },
+    {
+      "template": "T1",
+      "stream": "realTweets/Twitter_volume_KO.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (40 dates)"
     },
     {
       "template": "T5",
@@ -283,19 +273,14 @@
       "reason": "third_full_week_2015-W12_overlaps_labelled_window"
     },
     {
+      "template": "T1",
+      "stream": "realTweets/Twitter_volume_PFE.csv#min",
+      "reason": "min_value_occurs_on_multiple_dates (56 dates)"
+    },
+    {
       "template": "T3",
       "stream": "realTweets/Twitter_volume_PFE.csv",
       "reason": "first_20pct_median_is_zero"
-    },
-    {
-      "template": "T8",
-      "stream": "artificialNoAnomaly",
-      "reason": "fewer_than_4_holdout_streams_in_folder (3)"
-    },
-    {
-      "template": "T8",
-      "stream": "artificialWithAnomaly#grp0",
-      "reason": "non_positive_median_in_4stream_group"
     },
     {
       "template": "T8",
@@ -326,597 +311,17 @@
   "questions": [
     {
       "streams": [
-        "artificialNoAnomaly/art_daily_perfect_square_wave.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_perfect_square_wave.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-01",
-      "meta": {
-        "extremum": "max",
-        "value": 80.0,
-        "timestamp": "2014-04-01 09:00:00"
-      },
-      "id": "Q001",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_perfect_square_wave.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_perfect_square_wave.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-01",
-      "meta": {
-        "extremum": "min",
-        "value": 20.0,
-        "timestamp": "2014-04-01 00:00:00"
-      },
-      "id": "Q002",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_perfect_square_wave.csv"
-      ],
-      "answer_type": "end_state_t3",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_perfect_square_wave.csv', compare the median of the last 10% of readings (last 403 rows) to the median of the first 20% of readings (first 806 rows). Is the last-10% median 'higher' (>+10% above the first-20% median), 'lower' (<-10% below), or 'within_10pct' (within \u00b110% of the first-20% median)? Return JSON {\"answer\": \"higher\"|\"lower\"|\"within_10pct\"}.",
-      "ground_truth": "within_10pct",
-      "meta": {
-        "median_first_20pct": 20.0,
-        "median_last_10pct": 20.0
-      },
-      "id": "Q003",
-      "template": "T3"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_perfect_square_wave.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_perfect_square_wave.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 0.0,
-      "meta": {
-        "median_first_20pct": 20.0,
-        "median_last_10pct": 20.0
-      },
-      "id": "Q004",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_perfect_square_wave.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_perfect_square_wave.csv', how many separate times does the value cross strictly above 80 after previously being strictly below 80 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 0,
-      "meta": {
-        "p99": 80.0
-      },
-      "id": "Q005",
-      "template": "T7"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_small_noise.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_small_noise.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-09",
-      "meta": {
-        "extremum": "max",
-        "value": 87.97612832639999,
-        "timestamp": "2014-04-09 15:45:00"
-      },
-      "id": "Q006",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_small_noise.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_small_noise.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-11",
-      "meta": {
-        "extremum": "min",
-        "value": 18.0009640187,
-        "timestamp": "2014-04-11 07:55:00"
-      },
-      "id": "Q007",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_small_noise.csv"
-      ],
-      "answer_type": "end_state_t3",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_small_noise.csv', compare the median of the last 10% of readings (last 403 rows) to the median of the first 20% of readings (first 806 rows). Is the last-10% median 'higher' (>+10% above the first-20% median), 'lower' (<-10% below), or 'within_10pct' (within \u00b110% of the first-20% median)? Return JSON {\"answer\": \"higher\"|\"lower\"|\"within_10pct\"}.",
-      "ground_truth": "within_10pct",
-      "meta": {
-        "median_first_20pct": 21.826025,
-        "median_last_10pct": 21.798801
-      },
-      "id": "Q008",
-      "template": "T3"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_small_noise.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_small_noise.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": -0.027224,
-      "meta": {
-        "median_first_20pct": 21.826025,
-        "median_last_10pct": 21.798801
-      },
-      "id": "Q009",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_daily_small_noise.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_daily_small_noise.csv', how many separate times does the value cross strictly above 87.3749 after previously being strictly below 87.3749 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 39,
-      "meta": {
-        "p99": 87.374889
-      },
-      "id": "Q010",
-      "template": "T7"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_noisy.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_noisy.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-11",
-      "meta": {
-        "extremum": "max",
-        "value": 18.9964052577,
-        "timestamp": "2014-04-11 00:25:00"
-      },
-      "id": "Q011",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_noisy.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_noisy.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-04",
-      "meta": {
-        "extremum": "min",
-        "value": 8.0005810963,
-        "timestamp": "2014-04-04 21:35:00"
-      },
-      "id": "Q012",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_noisy.csv"
-      ],
-      "answer_type": "end_state_t3",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_noisy.csv', compare the median of the last 10% of readings (last 403 rows) to the median of the first 20% of readings (first 806 rows). Is the last-10% median 'higher' (>+10% above the first-20% median), 'lower' (<-10% below), or 'within_10pct' (within \u00b110% of the first-20% median)? Return JSON {\"answer\": \"higher\"|\"lower\"|\"within_10pct\"}.",
-      "ground_truth": "within_10pct",
-      "meta": {
-        "median_first_20pct": 13.150811,
-        "median_last_10pct": 13.427887
-      },
-      "id": "Q013",
-      "template": "T3"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_noisy.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialNoAnomaly/art_noisy.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 0.277076,
-      "meta": {
-        "median_first_20pct": 13.150811,
-        "median_last_10pct": 13.427887
-      },
-      "id": "Q014",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialNoAnomaly/art_noisy.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialNoAnomaly/art_noisy.csv', how many separate times does the value cross strictly above 18.8557 after previously being strictly below 18.8557 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 40,
-      "meta": {
-        "p99": 18.855651
-      },
-      "id": "Q015",
-      "template": "T7"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_flatmiddle.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_flatmiddle.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-10",
-      "meta": {
-        "extremum": "max",
-        "value": 87.9583481277,
-        "timestamp": "2014-04-10 17:25:00"
-      },
-      "id": "Q016",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_flatmiddle.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_flatmiddle.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-10",
-      "meta": {
-        "extremum": "min",
-        "value": -21.998788838600007,
-        "timestamp": "2014-04-10 06:20:00"
-      },
-      "id": "Q017",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_flatmiddle.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.05,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_flatmiddle.csv', what is the maximum value recorded between 2014-04-10 07:15:00 and 2014-04-11 16:45:00 (inclusive)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 87.958348,
-      "meta": {
-        "window_index": 0,
-        "kind": "maximum",
-        "t0": "2014-04-10 07:15:00",
-        "t1": "2014-04-11 16:45:00"
-      },
-      "id": "Q018",
-      "template": "T2"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_flatmiddle.csv"
-      ],
-      "answer_type": "end_state_t3",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_flatmiddle.csv', compare the median of the last 10% of readings (last 403 rows) to the median of the first 20% of readings (first 806 rows). Is the last-10% median 'higher' (>+10% above the first-20% median), 'lower' (<-10% below), or 'within_10pct' (within \u00b110% of the first-20% median)? Return JSON {\"answer\": \"higher\"|\"lower\"|\"within_10pct\"}.",
-      "ground_truth": "within_10pct",
-      "meta": {
-        "median_first_20pct": -18.12285,
-        "median_last_10pct": -17.74466
-      },
-      "id": "Q019",
-      "template": "T3"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_flatmiddle.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_flatmiddle.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 0.378191,
-      "meta": {
-        "median_first_20pct": -18.12285,
-        "median_last_10pct": -17.74466
-      },
-      "id": "Q020",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_flatmiddle.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_flatmiddle.csv', how many separate times does the value cross strictly above 87.3161 after previously being strictly below 87.3161 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 38,
-      "meta": {
-        "p99": 87.316087
-      },
-      "id": "Q021",
-      "template": "T7"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_jumpsup.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_jumpsup.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-11",
-      "meta": {
-        "extremum": "max",
-        "value": 164.947480513,
-        "timestamp": "2014-04-11 17:45:00"
-      },
-      "id": "Q022",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_jumpsup.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_jumpsup.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-01",
-      "meta": {
-        "extremum": "min",
-        "value": 18.001009818,
-        "timestamp": "2014-04-01 04:05:00"
-      },
-      "id": "Q023",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_jumpsup.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.05,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_jumpsup.csv', what is the maximum value recorded between 2014-04-10 16:15:00 and 2014-04-12 01:45:00 (inclusive)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 164.947481,
-      "meta": {
-        "window_index": 0,
-        "kind": "maximum",
-        "t0": "2014-04-10 16:15:00",
-        "t1": "2014-04-12 01:45:00"
-      },
-      "id": "Q024",
-      "template": "T2"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_jumpsup.csv"
-      ],
-      "answer_type": "end_state_t3",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_jumpsup.csv', compare the median of the last 10% of readings (last 403 rows) to the median of the first 20% of readings (first 806 rows). Is the last-10% median 'higher' (>+10% above the first-20% median), 'lower' (<-10% below), or 'within_10pct' (within \u00b110% of the first-20% median)? Return JSON {\"answer\": \"higher\"|\"lower\"|\"within_10pct\"}.",
-      "ground_truth": "within_10pct",
-      "meta": {
-        "median_first_20pct": 21.839006,
-        "median_last_10pct": 21.878106
-      },
-      "id": "Q025",
-      "template": "T3"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_jumpsup.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_jumpsup.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 0.0391,
-      "meta": {
-        "median_first_20pct": 21.839006,
-        "median_last_10pct": 21.878106
-      },
-      "id": "Q026",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_jumpsup.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_jumpsup.csv', how many separate times does the value cross strictly above 151.918 after previously being strictly below 151.918 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 28,
-      "meta": {
-        "p99": 151.918017
-      },
-      "id": "Q027",
-      "template": "T7"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_nojump.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_nojump.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-05",
-      "meta": {
-        "extremum": "max",
-        "value": 87.9733135282,
-        "timestamp": "2014-04-05 15:55:00"
-      },
-      "id": "Q028",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_nojump.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_nojump.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-10",
-      "meta": {
-        "extremum": "min",
-        "value": 18.000500555,
-        "timestamp": "2014-04-10 06:05:00"
-      },
-      "id": "Q029",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_nojump.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.05,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_nojump.csv', what is the maximum value recorded between 2014-04-10 16:15:00 and 2014-04-12 01:45:00 (inclusive)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 87.320056,
-      "meta": {
-        "window_index": 0,
-        "kind": "maximum",
-        "t0": "2014-04-10 16:15:00",
-        "t1": "2014-04-12 01:45:00"
-      },
-      "id": "Q030",
-      "template": "T2"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_nojump.csv"
-      ],
-      "answer_type": "end_state_t3",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_nojump.csv', compare the median of the last 10% of readings (last 403 rows) to the median of the first 20% of readings (first 806 rows). Is the last-10% median 'higher' (>+10% above the first-20% median), 'lower' (<-10% below), or 'within_10pct' (within \u00b110% of the first-20% median)? Return JSON {\"answer\": \"higher\"|\"lower\"|\"within_10pct\"}.",
-      "ground_truth": "within_10pct",
-      "meta": {
-        "median_first_20pct": 21.805076,
-        "median_last_10pct": 21.817302
-      },
-      "id": "Q031",
-      "template": "T3"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_nojump.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_nojump.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 0.012226,
-      "meta": {
-        "median_first_20pct": 21.805076,
-        "median_last_10pct": 21.817302
-      },
-      "id": "Q032",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_daily_nojump.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_daily_nojump.csv', how many separate times does the value cross strictly above 87.32 after previously being strictly below 87.32 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 40,
-      "meta": {
-        "p99": 87.319985
-      },
-      "id": "Q033",
-      "template": "T7"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_load_balancer_spikes.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_load_balancer_spikes.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-11",
-      "meta": {
-        "extremum": "max",
-        "value": 3.2248149307,
-        "timestamp": "2014-04-11 09:15:00"
-      },
-      "id": "Q034",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_load_balancer_spikes.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_load_balancer_spikes.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-01",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2014-04-01 00:00:00"
-      },
-      "id": "Q035",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_load_balancer_spikes.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.05,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_load_balancer_spikes.csv', what is the maximum value recorded between 2014-04-10 11:50:00 and 2014-04-11 21:20:00 (inclusive)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 3.224815,
-      "meta": {
-        "window_index": 0,
-        "kind": "maximum",
-        "t0": "2014-04-10 11:50:00",
-        "t1": "2014-04-11 21:20:00"
-      },
-      "id": "Q036",
-      "template": "T2"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_load_balancer_spikes.csv"
-      ],
-      "answer_type": "number",
-      "rel_tol": 0.15,
-      "signed": true,
-      "question": "In telemetry stream 'artificialWithAnomaly/art_load_balancer_spikes.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
-      "ground_truth": 0.0,
-      "meta": {
-        "median_first_20pct": 0.0,
-        "median_last_10pct": 0.0
-      },
-      "id": "Q037",
-      "template": "T4"
-    },
-    {
-      "streams": [
-        "artificialWithAnomaly/art_load_balancer_spikes.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'artificialWithAnomaly/art_load_balancer_spikes.csv', how many separate times does the value cross strictly above 2.6617 after previously being strictly below 2.6617 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 33,
-      "meta": {
-        "p99": 2.661706
-      },
-      "id": "Q038",
-      "template": "T7"
-    },
-    {
-      "streams": [
         "realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-02-26",
       "meta": {
         "extremum": "max",
         "value": 2.344,
         "timestamp": "2014-02-26 22:05:00"
       },
-      "id": "Q039",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-02-14",
-      "meta": {
-        "extremum": "min",
-        "value": 0.066,
-        "timestamp": "2014-02-14 15:10:00"
-      },
-      "id": "Q040",
+      "id": "Q001",
       "template": "T1"
     },
     {
@@ -933,7 +338,7 @@
         "t0": "2014-02-26 13:45:00",
         "t1": "2014-02-27 06:25:00"
       },
-      "id": "Q041",
+      "id": "Q002",
       "template": "T2"
     },
     {
@@ -950,7 +355,7 @@
         "t0": "2014-02-27 08:55:00",
         "t1": "2014-02-28 01:35:00"
       },
-      "id": "Q042",
+      "id": "Q003",
       "template": "T2"
     },
     {
@@ -964,7 +369,7 @@
         "median_first_20pct": 0.134,
         "median_last_10pct": 0.134
       },
-      "id": "Q043",
+      "id": "Q004",
       "template": "T3"
     },
     {
@@ -973,14 +378,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.002,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 0.134,
-        "median_last_10pct": 0.134
+        "median_last_10pct": 0.134,
+        "iqr": 0.002
       },
-      "id": "Q044",
+      "id": "Q005",
       "template": "T4"
     },
     {
@@ -996,20 +404,21 @@
         "t0": "2014-02-27 07:15:00",
         "t1": "2014-02-27 08:00:00"
       },
-      "id": "Q045",
+      "id": "Q006",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', how many separate times does the value cross strictly above 0.202 after previously being strictly below 0.202 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 23,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_24ae8d.csv', how many separate times does the value cross strictly above 0.202 after previously being strictly below 0.202 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 0.202
+        "p99": 0.202,
+        "raw_crossings": 23
       },
-      "id": "Q046",
+      "id": "Q007",
       "template": "T7"
     },
     {
@@ -1017,14 +426,14 @@
         "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-02-24",
       "meta": {
         "extremum": "max",
         "value": 68.092,
         "timestamp": "2014-02-24 21:57:00"
       },
-      "id": "Q047",
+      "id": "Q008",
       "template": "T1"
     },
     {
@@ -1032,14 +441,14 @@
         "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-02-24",
       "meta": {
         "extremum": "min",
         "value": 34.766,
         "timestamp": "2014-02-24 18:37:00"
       },
-      "id": "Q048",
+      "id": "Q009",
       "template": "T1"
     },
     {
@@ -1056,7 +465,7 @@
         "t0": "2014-02-18 16:02:00",
         "t1": "2014-02-19 08:42:00"
       },
-      "id": "Q049",
+      "id": "Q010",
       "template": "T2"
     },
     {
@@ -1073,7 +482,7 @@
         "t0": "2014-02-24 10:17:00",
         "t1": "2014-02-25 02:57:00"
       },
-      "id": "Q050",
+      "id": "Q011",
       "template": "T2"
     },
     {
@@ -1087,7 +496,7 @@
         "median_first_20pct": 46.184,
         "median_last_10pct": 38.098
       },
-      "id": "Q051",
+      "id": "Q012",
       "template": "T3"
     },
     {
@@ -1096,14 +505,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 6.71,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -8.086,
       "meta": {
         "median_first_20pct": 46.184,
-        "median_last_10pct": 38.098
+        "median_last_10pct": 38.098,
+        "iqr": 6.71
       },
-      "id": "Q052",
+      "id": "Q013",
       "template": "T4"
     },
     {
@@ -1119,20 +531,21 @@
         "t0": "2014-02-21 01:17:00",
         "t1": "2014-02-22 17:42:00"
       },
-      "id": "Q053",
+      "id": "Q014",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', how many separate times does the value cross strictly above 53.3657 after previously being strictly below 53.3657 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 40,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_5f5533.csv', how many separate times does the value cross strictly above 53.3657 after previously being strictly below 53.3657 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 53.36574
+        "p99": 53.36574,
+        "raw_crossings": 40
       },
-      "id": "Q054",
+      "id": "Q015",
       "template": "T7"
     },
     {
@@ -1140,29 +553,14 @@
         "realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-11",
       "meta": {
         "extremum": "max",
         "value": 99.898,
         "timestamp": "2014-04-11 05:05:00"
       },
-      "id": "Q055",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-03",
-      "meta": {
-        "extremum": "min",
-        "value": 0.064,
-        "timestamp": "2014-04-03 16:25:00"
-      },
-      "id": "Q056",
+      "id": "Q016",
       "template": "T1"
     },
     {
@@ -1179,7 +577,7 @@
         "t0": "2014-04-08 17:30:00",
         "t1": "2014-04-10 03:00:00"
       },
-      "id": "Q057",
+      "id": "Q017",
       "template": "T2"
     },
     {
@@ -1193,7 +591,7 @@
         "median_first_20pct": 0.1,
         "median_last_10pct": 0.102
       },
-      "id": "Q058",
+      "id": "Q018",
       "template": "T3"
     },
     {
@@ -1202,27 +600,31 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.004,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.002,
       "meta": {
         "median_first_20pct": 0.1,
-        "median_last_10pct": 0.102
+        "median_last_10pct": 0.102,
+        "iqr": 0.004
       },
-      "id": "Q059",
+      "id": "Q019",
       "template": "T4"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv', how many separate times does the value cross strictly above 99.1108 after previously being strictly below 99.1108 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 36,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv', how many separate times does the value cross strictly above 99.1108 after previously being strictly below 99.1108 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 99.11076
+        "p99": 99.11076,
+        "raw_crossings": 36
       },
-      "id": "Q060",
+      "id": "Q020",
       "template": "T7"
     },
     {
@@ -1230,14 +632,14 @@
         "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-15",
       "meta": {
         "extremum": "max",
         "value": 99.742,
         "timestamp": "2014-04-15 10:49:00"
       },
-      "id": "Q061",
+      "id": "Q021",
       "template": "T1"
     },
     {
@@ -1245,14 +647,14 @@
         "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-04",
       "meta": {
         "extremum": "min",
         "value": 2.464,
         "timestamp": "2014-04-04 06:49:00"
       },
-      "id": "Q062",
+      "id": "Q022",
       "template": "T1"
     },
     {
@@ -1269,7 +671,7 @@
         "t0": "2014-04-14 07:49:00",
         "t1": "2014-04-15 17:34:00"
       },
-      "id": "Q063",
+      "id": "Q023",
       "template": "T2"
     },
     {
@@ -1283,7 +685,7 @@
         "median_first_20pct": 36.701,
         "median_last_10pct": 99.132
       },
-      "id": "Q064",
+      "id": "Q024",
       "template": "T3"
     },
     {
@@ -1292,27 +694,31 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 4.487,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 62.431,
       "meta": {
         "median_first_20pct": 36.701,
-        "median_last_10pct": 99.132
+        "median_last_10pct": 99.132,
+        "iqr": 4.487
       },
-      "id": "Q065",
+      "id": "Q025",
       "template": "T4"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', how many separate times does the value cross strictly above 99.508 after previously being strictly below 99.508 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 35,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv', how many separate times does the value cross strictly above 99.508 after previously being strictly below 99.508 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 99.508
+        "p99": 99.508,
+        "raw_crossings": 35
       },
-      "id": "Q066",
+      "id": "Q026",
       "template": "T7"
     },
     {
@@ -1320,29 +726,14 @@
         "realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-15",
       "meta": {
         "extremum": "max",
         "value": 1.6019999999999999,
         "timestamp": "2014-04-15 03:19:00"
       },
-      "id": "Q067",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-02",
-      "meta": {
-        "extremum": "min",
-        "value": 0.062,
-        "timestamp": "2014-04-02 23:54:00"
-      },
-      "id": "Q068",
+      "id": "Q027",
       "template": "T1"
     },
     {
@@ -1356,7 +747,7 @@
         "median_first_20pct": 0.066,
         "median_last_10pct": 0.066
       },
-      "id": "Q069",
+      "id": "Q028",
       "template": "T3"
     },
     {
@@ -1365,27 +756,31 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.002,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 0.066,
-        "median_last_10pct": 0.066
+        "median_last_10pct": 0.066,
+        "iqr": 0.002
       },
-      "id": "Q070",
+      "id": "Q029",
       "template": "T4"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv', how many separate times does the value cross strictly above 0.136 after previously being strictly below 0.136 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 35,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_cpu_utilization_c6585a.csv', how many separate times does the value cross strictly above 0.136 after previously being strictly below 0.136 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 0.136
+        "p99": 0.136,
+        "raw_crossings": 35
       },
-      "id": "Q071",
+      "id": "Q030",
       "template": "T7"
     },
     {
@@ -1393,29 +788,14 @@
         "realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-03-17",
       "meta": {
         "extremum": "max",
         "value": 547457000.0,
         "timestamp": "2014-03-17 08:44:00"
       },
-      "id": "Q072",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-03-01",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2014-03-01 17:34:00"
-      },
-      "id": "Q073",
+      "id": "Q031",
       "template": "T1"
     },
     {
@@ -1432,7 +812,7 @@
         "t0": "2014-03-10 01:29:00",
         "t1": "2014-03-11 16:49:00"
       },
-      "id": "Q074",
+      "id": "Q032",
       "template": "T2"
     },
     {
@@ -1441,27 +821,31 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.0,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv', by how much does the median of the last 10% of readings (last 473 rows) differ from the median of the first 20% of readings (first 946 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 0.0,
-        "median_last_10pct": 0.0
+        "median_last_10pct": 0.0,
+        "iqr": 0.0
       },
-      "id": "Q075",
+      "id": "Q033",
       "template": "T4"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv', how many separate times does the value cross strictly above 1.772e+08 after previously being strictly below 1.772e+08 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 47,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_1ef3de.csv', how many separate times does the value cross strictly above 1.772e+08 after previously being strictly below 1.772e+08 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 177223620.0
+        "p99": 177223620.0,
+        "raw_crossings": 47
       },
-      "id": "Q076",
+      "id": "Q034",
       "template": "T7"
     },
     {
@@ -1469,29 +853,14 @@
         "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-10",
       "meta": {
         "extremum": "max",
         "value": 863964000.0,
         "timestamp": "2014-04-10 14:35:00"
       },
-      "id": "Q077",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-02",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2014-04-02 14:25:00"
-      },
-      "id": "Q078",
+      "id": "Q035",
       "template": "T1"
     },
     {
@@ -1508,7 +877,7 @@
         "t0": "2014-04-08 19:55:00",
         "t1": "2014-04-09 07:05:00"
       },
-      "id": "Q079",
+      "id": "Q036",
       "template": "T2"
     },
     {
@@ -1525,7 +894,7 @@
         "t0": "2014-04-10 09:00:00",
         "t1": "2014-04-10 20:10:00"
       },
-      "id": "Q080",
+      "id": "Q037",
       "template": "T2"
     },
     {
@@ -1542,7 +911,7 @@
         "t0": "2014-04-12 21:25:00",
         "t1": "2014-04-13 08:35:00"
       },
-      "id": "Q081",
+      "id": "Q038",
       "template": "T2"
     },
     {
@@ -1551,14 +920,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.0,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 0.0,
-        "median_last_10pct": 0.0
+        "median_last_10pct": 0.0,
+        "iqr": 0.0
       },
-      "id": "Q082",
+      "id": "Q039",
       "template": "T4"
     },
     {
@@ -1574,20 +946,21 @@
         "t0": "2014-04-11 12:35:00",
         "t1": "2014-04-12 04:55:00"
       },
-      "id": "Q083",
+      "id": "Q040",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', how many separate times does the value cross strictly above 5.02e+08 after previously being strictly below 5.02e+08 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 32,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_disk_write_bytes_c0d644.csv', how many separate times does the value cross strictly above 5.02e+08 after previously being strictly below 5.02e+08 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 502048310.000002
+        "p99": 502048310.000002,
+        "raw_crossings": 32
       },
-      "id": "Q084",
+      "id": "Q041",
       "template": "T7"
     },
     {
@@ -1595,29 +968,14 @@
         "realAWSCloudwatch/ec2_network_in_5abac7.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-03-12",
       "meta": {
         "extremum": "max",
         "value": 8285420.0,
         "timestamp": "2014-03-12 21:01:00"
       },
-      "id": "Q085",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/ec2_network_in_5abac7.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-03-01",
-      "meta": {
-        "extremum": "min",
-        "value": 42.0,
-        "timestamp": "2014-03-01 17:36:00"
-      },
-      "id": "Q086",
+      "id": "Q042",
       "template": "T1"
     },
     {
@@ -1634,7 +992,7 @@
         "t0": "2014-03-10 09:06:00",
         "t1": "2014-03-11 04:46:00"
       },
-      "id": "Q087",
+      "id": "Q043",
       "template": "T2"
     },
     {
@@ -1651,7 +1009,7 @@
         "t0": "2014-03-12 11:11:00",
         "t1": "2014-03-13 06:51:00"
       },
-      "id": "Q088",
+      "id": "Q044",
       "template": "T2"
     },
     {
@@ -1665,7 +1023,7 @@
         "median_first_20pct": 68.4,
         "median_last_10pct": 75.0
       },
-      "id": "Q089",
+      "id": "Q045",
       "template": "T3"
     },
     {
@@ -1674,14 +1032,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 66.0,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', by how much does the median of the last 10% of readings (last 473 rows) differ from the median of the first 20% of readings (first 946 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 6.6,
       "meta": {
         "median_first_20pct": 68.4,
-        "median_last_10pct": 75.0
+        "median_last_10pct": 75.0,
+        "iqr": 66.0
       },
-      "id": "Q090",
+      "id": "Q046",
       "template": "T4"
     },
     {
@@ -1697,20 +1058,21 @@
         "t0": "2014-03-11 14:56:00",
         "t1": "2014-03-12 00:56:00"
       },
-      "id": "Q091",
+      "id": "Q047",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/ec2_network_in_5abac7.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', how many separate times does the value cross strictly above 5.273e+06 after previously being strictly below 5.273e+06 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 46,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/ec2_network_in_5abac7.csv', how many separate times does the value cross strictly above 5.273e+06 after previously being strictly below 5.273e+06 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 5272549.3
+        "p99": 5272549.3,
+        "raw_crossings": 46
       },
-      "id": "Q092",
+      "id": "Q048",
       "template": "T7"
     },
     {
@@ -1718,29 +1080,14 @@
         "realAWSCloudwatch/elb_request_count_8c0756.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/elb_request_count_8c0756.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/elb_request_count_8c0756.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-22",
       "meta": {
         "extremum": "max",
         "value": 656.0,
         "timestamp": "2014-04-22 19:34:00"
       },
-      "id": "Q093",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realAWSCloudwatch/elb_request_count_8c0756.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/elb_request_count_8c0756.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-04-10",
-      "meta": {
-        "extremum": "min",
-        "value": 1.0,
-        "timestamp": "2014-04-10 10:04:00"
-      },
-      "id": "Q094",
+      "id": "Q049",
       "template": "T1"
     },
     {
@@ -1757,7 +1104,7 @@
         "t0": "2014-04-12 09:04:00",
         "t1": "2014-04-13 01:44:00"
       },
-      "id": "Q095",
+      "id": "Q050",
       "template": "T2"
     },
     {
@@ -1774,7 +1121,7 @@
         "t0": "2014-04-22 11:14:00",
         "t1": "2014-04-23 03:54:00"
       },
-      "id": "Q096",
+      "id": "Q051",
       "template": "T2"
     },
     {
@@ -1788,7 +1135,7 @@
         "median_first_20pct": 55.0,
         "median_last_10pct": 64.0
       },
-      "id": "Q097",
+      "id": "Q052",
       "template": "T3"
     },
     {
@@ -1797,14 +1144,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 74.0,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/elb_request_count_8c0756.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 9.0,
       "meta": {
         "median_first_20pct": 55.0,
-        "median_last_10pct": 64.0
+        "median_last_10pct": 64.0,
+        "iqr": 74.0
       },
-      "id": "Q098",
+      "id": "Q053",
       "template": "T4"
     },
     {
@@ -1820,20 +1170,21 @@
         "t0": "2014-04-16 04:54:00",
         "t1": "2014-04-19 08:04:00"
       },
-      "id": "Q099",
+      "id": "Q054",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/elb_request_count_8c0756.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/elb_request_count_8c0756.csv', how many separate times does the value cross strictly above 251.38 after previously being strictly below 251.38 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 36,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/elb_request_count_8c0756.csv', how many separate times does the value cross strictly above 251.38 after previously being strictly below 251.38 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 251.38
+        "p99": 251.38,
+        "raw_crossings": 36
       },
-      "id": "Q100",
+      "id": "Q055",
       "template": "T7"
     },
     {
@@ -1841,14 +1192,14 @@
         "realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2013-10-09",
       "meta": {
         "extremum": "max",
         "value": 61519397.0,
         "timestamp": "2013-10-09 16:35:00"
       },
-      "id": "Q101",
+      "id": "Q056",
       "template": "T1"
     },
     {
@@ -1856,14 +1207,14 @@
         "realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2013-10-10",
       "meta": {
         "extremum": "min",
         "value": 789781.0,
         "timestamp": "2013-10-10 04:45:00"
       },
-      "id": "Q102",
+      "id": "Q057",
       "template": "T1"
     },
     {
@@ -1880,7 +1231,7 @@
         "t0": "2013-10-10 10:35:00",
         "t1": "2013-10-10 15:45:00"
       },
-      "id": "Q103",
+      "id": "Q058",
       "template": "T2"
     },
     {
@@ -1897,7 +1248,7 @@
         "t0": "2013-10-10 18:05:00",
         "t1": "2013-10-10 23:15:00"
       },
-      "id": "Q104",
+      "id": "Q059",
       "template": "T2"
     },
     {
@@ -1911,7 +1262,7 @@
         "median_first_20pct": 3327071.5,
         "median_last_10pct": 6467501.0
       },
-      "id": "Q105",
+      "id": "Q060",
       "template": "T3"
     },
     {
@@ -1920,14 +1271,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 2576485.1,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', by how much does the median of the last 10% of readings (last 124 rows) differ from the median of the first 20% of readings (first 248 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 3140429.5,
       "meta": {
         "median_first_20pct": 3327071.5,
-        "median_last_10pct": 6467501.0
+        "median_last_10pct": 6467501.0,
+        "iqr": 2576485.1
       },
-      "id": "Q106",
+      "id": "Q061",
       "template": "T4"
     },
     {
@@ -1943,20 +1297,21 @@
         "t0": "2013-10-10 16:35:00",
         "t1": "2013-10-10 17:15:00"
       },
-      "id": "Q107",
+      "id": "Q062",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', how many separate times does the value cross strictly above 2.001e+07 after previously being strictly below 2.001e+07 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 2,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/iio_us-east-1_i-a2eb1cd9_NetworkIn.csv', how many separate times does the value cross strictly above 2.001e+07 after previously being strictly below 2.001e+07 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "1-5",
       "meta": {
-        "p99": 20011518.892
+        "p99": 20011518.892,
+        "raw_crossings": 2
       },
-      "id": "Q108",
+      "id": "Q063",
       "template": "T7"
     },
     {
@@ -1964,14 +1319,14 @@
         "realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-02-25",
       "meta": {
         "extremum": "max",
         "value": 25.1033,
         "timestamp": "2014-02-25 07:15:00"
       },
-      "id": "Q109",
+      "id": "Q064",
       "template": "T1"
     },
     {
@@ -1979,14 +1334,14 @@
         "realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-02-16",
       "meta": {
         "extremum": "min",
         "value": 5.19,
         "timestamp": "2014-02-16 03:45:00"
       },
-      "id": "Q110",
+      "id": "Q065",
       "template": "T1"
     },
     {
@@ -2003,7 +1358,7 @@
         "t0": "2014-02-24 22:50:00",
         "t1": "2014-02-25 15:35:00"
       },
-      "id": "Q111",
+      "id": "Q066",
       "template": "T2"
     },
     {
@@ -2020,7 +1375,7 @@
         "t0": "2014-02-26 16:30:00",
         "t1": "2014-02-27 09:10:00"
       },
-      "id": "Q112",
+      "id": "Q067",
       "template": "T2"
     },
     {
@@ -2034,7 +1389,7 @@
         "median_first_20pct": 6.064,
         "median_last_10pct": 14.49
       },
-      "id": "Q113",
+      "id": "Q068",
       "template": "T3"
     },
     {
@@ -2043,14 +1398,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 1.0945,
       "signed": true,
       "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', by how much does the median of the last 10% of readings (last 403 rows) differ from the median of the first 20% of readings (first 806 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 8.426,
       "meta": {
         "median_first_20pct": 6.064,
-        "median_last_10pct": 14.49
+        "median_last_10pct": 14.49,
+        "iqr": 1.0945
       },
-      "id": "Q114",
+      "id": "Q069",
       "template": "T4"
     },
     {
@@ -2066,20 +1424,21 @@
         "t0": "2014-02-25 23:55:00",
         "t1": "2014-02-26 08:05:00"
       },
-      "id": "Q115",
+      "id": "Q070",
       "template": "T6"
     },
     {
       "streams": [
         "realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', how many separate times does the value cross strictly above 15.6832 after previously being strictly below 15.6832 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 36,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAWSCloudwatch/rds_cpu_utilization_cc0c53.csv', how many separate times does the value cross strictly above 15.6832 after previously being strictly below 15.6832 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 15.683246
+        "p99": 15.683246,
+        "raw_crossings": 36
       },
-      "id": "Q116",
+      "id": "Q071",
       "template": "T7"
     },
     {
@@ -2087,14 +1446,14 @@
         "realAdExchange/exchange-2_cpc_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-07-01",
       "meta": {
         "extremum": "max",
         "value": 0.226597938144,
         "timestamp": "2011-07-01 09:00:01"
       },
-      "id": "Q117",
+      "id": "Q072",
       "template": "T1"
     },
     {
@@ -2102,14 +1461,14 @@
         "realAdExchange/exchange-2_cpc_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-07-25",
       "meta": {
         "extremum": "min",
         "value": 0.0268430335097,
         "timestamp": "2011-07-25 03:00:01"
       },
-      "id": "Q118",
+      "id": "Q073",
       "template": "T1"
     },
     {
@@ -2126,7 +1485,7 @@
         "t0": "2011-07-11 04:00:01",
         "t1": "2011-07-17 22:00:01"
       },
-      "id": "Q119",
+      "id": "Q074",
       "template": "T2"
     },
     {
@@ -2140,7 +1499,7 @@
         "median_first_20pct": 0.08019,
         "median_last_10pct": 0.112819
       },
-      "id": "Q120",
+      "id": "Q075",
       "template": "T3"
     },
     {
@@ -2149,14 +1508,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.046986,
       "signed": true,
       "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', by how much does the median of the last 10% of readings (last 162 rows) differ from the median of the first 20% of readings (first 324 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.032629,
       "meta": {
         "median_first_20pct": 0.08019,
-        "median_last_10pct": 0.112819
+        "median_last_10pct": 0.112819,
+        "iqr": 0.046986
       },
-      "id": "Q121",
+      "id": "Q076",
       "template": "T4"
     },
     {
@@ -2173,20 +1535,21 @@
         "t1": "2011-07-24 23:00:01",
         "rows": 167
       },
-      "id": "Q122",
+      "id": "Q077",
       "template": "T5"
     },
     {
       "streams": [
         "realAdExchange/exchange-2_cpc_results.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', how many separate times does the value cross strictly above 0.1911 after previously being strictly below 0.1911 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 15,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAdExchange/exchange-2_cpc_results.csv', how many separate times does the value cross strictly above 0.1911 after previously being strictly below 0.1911 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 0.191062
+        "p99": 0.191062,
+        "raw_crossings": 15
       },
-      "id": "Q123",
+      "id": "Q078",
       "template": "T7"
     },
     {
@@ -2194,14 +1557,14 @@
         "realAdExchange/exchange-2_cpm_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-08-12",
       "meta": {
         "extremum": "max",
         "value": 1.0514424748,
         "timestamp": "2011-08-12 08:00:01"
       },
-      "id": "Q124",
+      "id": "Q079",
       "template": "T1"
     },
     {
@@ -2209,14 +1572,14 @@
         "realAdExchange/exchange-2_cpm_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-08-25",
       "meta": {
         "extremum": "min",
         "value": 0.000385004945833,
         "timestamp": "2011-08-25 04:00:01"
       },
-      "id": "Q125",
+      "id": "Q080",
       "template": "T1"
     },
     {
@@ -2233,7 +1596,7 @@
         "t0": "2011-07-24 14:00:01",
         "t1": "2011-07-27 22:00:01"
       },
-      "id": "Q126",
+      "id": "Q081",
       "template": "T2"
     },
     {
@@ -2250,7 +1613,7 @@
         "t0": "2011-08-09 00:00:01",
         "t1": "2011-08-12 09:00:01"
       },
-      "id": "Q127",
+      "id": "Q082",
       "template": "T2"
     },
     {
@@ -2264,7 +1627,7 @@
         "median_first_20pct": 0.261282,
         "median_last_10pct": 0.362211
       },
-      "id": "Q128",
+      "id": "Q083",
       "template": "T3"
     },
     {
@@ -2273,14 +1636,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.247941,
       "signed": true,
       "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', by how much does the median of the last 10% of readings (last 162 rows) differ from the median of the first 20% of readings (first 324 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.100929,
       "meta": {
         "median_first_20pct": 0.261282,
-        "median_last_10pct": 0.362211
+        "median_last_10pct": 0.362211,
+        "iqr": 0.247941
       },
-      "id": "Q129",
+      "id": "Q084",
       "template": "T4"
     },
     {
@@ -2296,20 +1662,21 @@
         "t0": "2011-07-31 23:00:01",
         "t1": "2011-08-04 22:00:01"
       },
-      "id": "Q130",
+      "id": "Q085",
       "template": "T6"
     },
     {
       "streams": [
         "realAdExchange/exchange-2_cpm_results.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', how many separate times does the value cross strictly above 0.7369 after previously being strictly below 0.7369 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 13,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAdExchange/exchange-2_cpm_results.csv', how many separate times does the value cross strictly above 0.7369 after previously being strictly below 0.7369 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 0.736921
+        "p99": 0.736921,
+        "raw_crossings": 13
       },
-      "id": "Q131",
+      "id": "Q086",
       "template": "T7"
     },
     {
@@ -2317,14 +1684,14 @@
         "realAdExchange/exchange-3_cpm_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-08-19",
       "meta": {
         "extremum": "max",
         "value": 5.49754000266,
         "timestamp": "2011-08-19 18:15:01"
       },
-      "id": "Q132",
+      "id": "Q087",
       "template": "T1"
     },
     {
@@ -2332,14 +1699,14 @@
         "realAdExchange/exchange-3_cpm_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-07-01",
       "meta": {
         "extremum": "min",
         "value": 0.320650020989,
         "timestamp": "2011-07-01 06:15:01"
       },
-      "id": "Q133",
+      "id": "Q088",
       "template": "T1"
     },
     {
@@ -2356,7 +1723,7 @@
         "t0": "2011-08-16 10:15:01",
         "t1": "2011-08-23 00:15:01"
       },
-      "id": "Q134",
+      "id": "Q089",
       "template": "T2"
     },
     {
@@ -2370,7 +1737,7 @@
         "median_first_20pct": 0.705097,
         "median_last_10pct": 0.909803
       },
-      "id": "Q135",
+      "id": "Q090",
       "template": "T3"
     },
     {
@@ -2379,14 +1746,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.333101,
       "signed": true,
       "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', by how much does the median of the last 10% of readings (last 153 rows) differ from the median of the first 20% of readings (first 307 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.204706,
       "meta": {
         "median_first_20pct": 0.705097,
-        "median_last_10pct": 0.909803
+        "median_last_10pct": 0.909803,
+        "iqr": 0.333101
       },
-      "id": "Q136",
+      "id": "Q091",
       "template": "T4"
     },
     {
@@ -2403,20 +1773,21 @@
         "t1": "2011-07-24 23:15:01",
         "rows": 158
       },
-      "id": "Q137",
+      "id": "Q092",
       "template": "T5"
     },
     {
       "streams": [
         "realAdExchange/exchange-3_cpm_results.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', how many separate times does the value cross strictly above 1.9444 after previously being strictly below 1.9444 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 13,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAdExchange/exchange-3_cpm_results.csv', how many separate times does the value cross strictly above 1.9444 after previously being strictly below 1.9444 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 1.944431
+        "p99": 1.944431,
+        "raw_crossings": 13
       },
-      "id": "Q138",
+      "id": "Q093",
       "template": "T7"
     },
     {
@@ -2424,14 +1795,14 @@
         "realAdExchange/exchange-4_cpc_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-08-23",
       "meta": {
         "extremum": "max",
         "value": 3.12685185185,
         "timestamp": "2011-08-23 08:15:01"
       },
-      "id": "Q139",
+      "id": "Q094",
       "template": "T1"
     },
     {
@@ -2439,14 +1810,14 @@
         "realAdExchange/exchange-4_cpc_results.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2011-09-06",
       "meta": {
         "extremum": "min",
         "value": 0.0238837042355,
         "timestamp": "2011-09-06 22:15:01"
       },
-      "id": "Q140",
+      "id": "Q095",
       "template": "T1"
     },
     {
@@ -2463,7 +1834,7 @@
         "t0": "2011-07-15 06:15:01",
         "t1": "2011-07-17 12:15:01"
       },
-      "id": "Q141",
+      "id": "Q096",
       "template": "T2"
     },
     {
@@ -2480,7 +1851,7 @@
         "t0": "2011-08-01 07:15:01",
         "t1": "2011-08-03 15:15:01"
       },
-      "id": "Q142",
+      "id": "Q097",
       "template": "T2"
     },
     {
@@ -2497,7 +1868,7 @@
         "t0": "2011-08-22 05:15:01",
         "t1": "2011-08-24 11:15:01"
       },
-      "id": "Q143",
+      "id": "Q098",
       "template": "T2"
     },
     {
@@ -2511,7 +1882,7 @@
         "median_first_20pct": 0.065177,
         "median_last_10pct": 0.093984
       },
-      "id": "Q144",
+      "id": "Q099",
       "template": "T3"
     },
     {
@@ -2520,14 +1891,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.040274,
       "signed": true,
       "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', by how much does the median of the last 10% of readings (last 164 rows) differ from the median of the first 20% of readings (first 328 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.028808,
       "meta": {
         "median_first_20pct": 0.065177,
-        "median_last_10pct": 0.093984
+        "median_last_10pct": 0.093984,
+        "iqr": 0.040274
       },
-      "id": "Q145",
+      "id": "Q100",
       "template": "T4"
     },
     {
@@ -2544,7 +1918,7 @@
         "t1": "2011-07-24 23:15:01",
         "rows": 168
       },
-      "id": "Q146",
+      "id": "Q101",
       "template": "T5"
     },
     {
@@ -2560,20 +1934,21 @@
         "t0": "2011-08-09 20:15:01",
         "t1": "2011-08-15 23:15:01"
       },
-      "id": "Q147",
+      "id": "Q102",
       "template": "T6"
     },
     {
       "streams": [
         "realAdExchange/exchange-4_cpc_results.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', how many separate times does the value cross strictly above 0.2489 after previously being strictly below 0.2489 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 16,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realAdExchange/exchange-4_cpc_results.csv', how many separate times does the value cross strictly above 0.2489 after previously being strictly below 0.2489 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 0.248927
+        "p99": 0.248927,
+        "raw_crossings": 16
       },
-      "id": "Q148",
+      "id": "Q103",
       "template": "T7"
     },
     {
@@ -2581,14 +1956,14 @@
         "realKnownCause/ambient_temperature_system_failure.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2013-12-22",
       "meta": {
         "extremum": "max",
         "value": 86.22321261,
         "timestamp": "2013-12-22 21:00:00"
       },
-      "id": "Q149",
+      "id": "Q104",
       "template": "T1"
     },
     {
@@ -2596,14 +1971,14 @@
         "realKnownCause/ambient_temperature_system_failure.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-04-13",
       "meta": {
         "extremum": "min",
         "value": 57.45840559,
         "timestamp": "2014-04-13 09:00:00"
       },
-      "id": "Q150",
+      "id": "Q105",
       "template": "T1"
     },
     {
@@ -2620,7 +1995,7 @@
         "t0": "2013-12-15 07:00:00",
         "t1": "2013-12-30 09:00:00"
       },
-      "id": "Q151",
+      "id": "Q106",
       "template": "T2"
     },
     {
@@ -2637,7 +2012,7 @@
         "t0": "2014-03-29 15:00:00",
         "t1": "2014-04-20 22:00:00"
       },
-      "id": "Q152",
+      "id": "Q107",
       "template": "T2"
     },
     {
@@ -2651,7 +2026,7 @@
         "median_first_20pct": 69.855434,
         "median_last_10pct": 66.243547
       },
-      "id": "Q153",
+      "id": "Q108",
       "template": "T3"
     },
     {
@@ -2660,14 +2035,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 6.061547,
       "signed": true,
       "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', by how much does the median of the last 10% of readings (last 726 rows) differ from the median of the first 20% of readings (first 1453 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -3.611887,
       "meta": {
         "median_first_20pct": 69.855434,
-        "median_last_10pct": 66.243547
+        "median_last_10pct": 66.243547,
+        "iqr": 6.061547
       },
-      "id": "Q154",
+      "id": "Q109",
       "template": "T4"
     },
     {
@@ -2684,7 +2062,7 @@
         "t1": "2013-07-28 04:00:00",
         "rows": 148
       },
-      "id": "Q155",
+      "id": "Q110",
       "template": "T5"
     },
     {
@@ -2700,20 +2078,21 @@
         "t0": "2014-01-28 12:00:00",
         "t1": "2014-02-26 14:00:00"
       },
-      "id": "Q156",
+      "id": "Q111",
       "template": "T6"
     },
     {
       "streams": [
         "realKnownCause/ambient_temperature_system_failure.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', how many separate times does the value cross strictly above 79.2193 after previously being strictly below 79.2193 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 12,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realKnownCause/ambient_temperature_system_failure.csv', how many separate times does the value cross strictly above 79.2193 after previously being strictly below 79.2193 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 79.219262
+        "p99": 79.219262,
+        "raw_crossings": 12
       },
-      "id": "Q157",
+      "id": "Q112",
       "template": "T7"
     },
     {
@@ -2721,29 +2100,14 @@
         "realKnownCause/cpu_utilization_asg_misconfiguration.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/cpu_utilization_asg_misconfiguration.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-05-16",
-      "meta": {
-        "extremum": "max",
-        "value": 100.0,
-        "timestamp": "2014-05-16 21:19:00"
-      },
-      "id": "Q158",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realKnownCause/cpu_utilization_asg_misconfiguration.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/cpu_utilization_asg_misconfiguration.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/cpu_utilization_asg_misconfiguration.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-07-15",
       "meta": {
         "extremum": "min",
         "value": 11.529000000000002,
         "timestamp": "2014-07-15 11:49:00"
       },
-      "id": "Q159",
+      "id": "Q113",
       "template": "T1"
     },
     {
@@ -2760,7 +2124,7 @@
         "t0": "2014-07-10 12:29:00",
         "t1": "2014-07-15 17:19:00"
       },
-      "id": "Q160",
+      "id": "Q114",
       "template": "T2"
     },
     {
@@ -2774,7 +2138,7 @@
         "median_first_20pct": 32.1335,
         "median_last_10pct": 38.001
       },
-      "id": "Q161",
+      "id": "Q115",
       "template": "T3"
     },
     {
@@ -2783,14 +2147,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 4.8715,
       "signed": true,
       "question": "In telemetry stream 'realKnownCause/cpu_utilization_asg_misconfiguration.csv', by how much does the median of the last 10% of readings (last 1805 rows) differ from the median of the first 20% of readings (first 3610 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 5.8675,
       "meta": {
         "median_first_20pct": 32.1335,
-        "median_last_10pct": 38.001
+        "median_last_10pct": 38.001,
+        "iqr": 4.8715
       },
-      "id": "Q162",
+      "id": "Q116",
       "template": "T4"
     },
     {
@@ -2807,35 +2174,22 @@
         "t1": "2014-06-08 23:59:00",
         "rows": 2016
       },
-      "id": "Q163",
+      "id": "Q117",
       "template": "T5"
-    },
-    {
-      "streams": [
-        "realKnownCause/cpu_utilization_asg_misconfiguration.csv"
-      ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realKnownCause/cpu_utilization_asg_misconfiguration.csv', how many separate times does the value cross strictly above 100 after previously being strictly below 100 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 0,
-      "meta": {
-        "p99": 100.0
-      },
-      "id": "Q164",
-      "template": "T7"
     },
     {
       "streams": [
         "realKnownCause/machine_temperature_system_failure.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2013-12-26",
       "meta": {
         "extremum": "max",
         "value": 108.51054280000001,
         "timestamp": "2013-12-26 15:45:00"
       },
-      "id": "Q165",
+      "id": "Q118",
       "template": "T1"
     },
     {
@@ -2843,14 +2197,14 @@
         "realKnownCause/machine_temperature_system_failure.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2013-12-16",
       "meta": {
         "extremum": "min",
         "value": 2.0847212059999998,
         "timestamp": "2013-12-16 17:25:00"
       },
-      "id": "Q166",
+      "id": "Q119",
       "template": "T1"
     },
     {
@@ -2867,7 +2221,7 @@
         "t0": "2013-12-10 06:25:00",
         "t1": "2013-12-12 05:35:00"
       },
-      "id": "Q167",
+      "id": "Q120",
       "template": "T2"
     },
     {
@@ -2884,7 +2238,7 @@
         "t0": "2013-12-15 17:50:00",
         "t1": "2013-12-17 17:00:00"
       },
-      "id": "Q168",
+      "id": "Q121",
       "template": "T2"
     },
     {
@@ -2901,7 +2255,7 @@
         "t0": "2014-01-27 14:20:00",
         "t1": "2014-01-29 13:30:00"
       },
-      "id": "Q169",
+      "id": "Q122",
       "template": "T2"
     },
     {
@@ -2918,7 +2272,7 @@
         "t0": "2014-02-07 14:55:00",
         "t1": "2014-02-09 14:05:00"
       },
-      "id": "Q170",
+      "id": "Q123",
       "template": "T2"
     },
     {
@@ -2932,7 +2286,7 @@
         "median_first_20pct": 87.630684,
         "median_last_10pct": 94.997924
       },
-      "id": "Q171",
+      "id": "Q124",
       "template": "T3"
     },
     {
@@ -2941,14 +2295,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 10.936174,
       "signed": true,
       "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', by how much does the median of the last 10% of readings (last 2269 rows) differ from the median of the first 20% of readings (first 4539 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 7.36724,
       "meta": {
         "median_first_20pct": 87.630684,
-        "median_last_10pct": 94.997924
+        "median_last_10pct": 94.997924,
+        "iqr": 10.936174
       },
-      "id": "Q172",
+      "id": "Q125",
       "template": "T4"
     },
     {
@@ -2964,20 +2321,21 @@
         "t0": "2013-12-31 08:30:00",
         "t1": "2014-01-13 22:50:00"
       },
-      "id": "Q173",
+      "id": "Q126",
       "template": "T6"
     },
     {
       "streams": [
         "realKnownCause/machine_temperature_system_failure.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', how many separate times does the value cross strictly above 102.9788 after previously being strictly below 102.9788 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 101,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realKnownCause/machine_temperature_system_failure.csv', how many separate times does the value cross strictly above 102.9788 after previously being strictly below 102.9788 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 102.978814
+        "p99": 102.978814,
+        "raw_crossings": 101
       },
-      "id": "Q174",
+      "id": "Q127",
       "template": "T7"
     },
     {
@@ -2985,14 +2343,14 @@
         "realKnownCause/nyc_taxi.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-11-02",
       "meta": {
         "extremum": "max",
         "value": 39197.0,
         "timestamp": "2014-11-02 01:00:00"
       },
-      "id": "Q175",
+      "id": "Q128",
       "template": "T1"
     },
     {
@@ -3000,14 +2358,14 @@
         "realKnownCause/nyc_taxi.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-01-27",
       "meta": {
         "extremum": "min",
         "value": 8.0,
         "timestamp": "2015-01-27 03:00:00"
       },
-      "id": "Q176",
+      "id": "Q129",
       "template": "T1"
     },
     {
@@ -3024,7 +2382,7 @@
         "t0": "2014-10-30 15:30:00",
         "t1": "2014-11-03 22:30:00"
       },
-      "id": "Q177",
+      "id": "Q130",
       "template": "T2"
     },
     {
@@ -3041,7 +2399,7 @@
         "t0": "2014-11-25 12:00:00",
         "t1": "2014-11-29 19:00:00"
       },
-      "id": "Q178",
+      "id": "Q131",
       "template": "T2"
     },
     {
@@ -3058,7 +2416,7 @@
         "t0": "2014-12-29 21:30:00",
         "t1": "2015-01-03 04:30:00"
       },
-      "id": "Q179",
+      "id": "Q132",
       "template": "T2"
     },
     {
@@ -3075,7 +2433,7 @@
         "t0": "2015-01-24 20:30:00",
         "t1": "2015-01-29 03:30:00"
       },
-      "id": "Q180",
+      "id": "Q133",
       "template": "T2"
     },
     {
@@ -3089,7 +2447,7 @@
         "median_first_20pct": 16594.5,
         "median_last_10pct": 16504.0
       },
-      "id": "Q181",
+      "id": "Q134",
       "template": "T3"
     },
     {
@@ -3098,14 +2456,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 9576.75,
       "signed": true,
       "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', by how much does the median of the last 10% of readings (last 1032 rows) differ from the median of the first 20% of readings (first 2064 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -90.5,
       "meta": {
         "median_first_20pct": 16594.5,
-        "median_last_10pct": 16504.0
+        "median_last_10pct": 16504.0,
+        "iqr": 9576.75
       },
-      "id": "Q182",
+      "id": "Q135",
       "template": "T4"
     },
     {
@@ -3122,7 +2483,7 @@
         "t1": "2014-07-27 23:30:00",
         "rows": 336
       },
-      "id": "Q183",
+      "id": "Q136",
       "template": "T5"
     },
     {
@@ -3138,20 +2499,21 @@
         "t0": "2014-12-07 16:30:00",
         "t1": "2014-12-15 13:30:00"
       },
-      "id": "Q184",
+      "id": "Q137",
       "template": "T6"
     },
     {
       "streams": [
         "realKnownCause/nyc_taxi.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', how many separate times does the value cross strictly above 26899.81 after previously being strictly below 26899.81 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 56,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realKnownCause/nyc_taxi.csv', how many separate times does the value cross strictly above 26899.81 after previously being strictly below 26899.81 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 26899.81
+        "p99": 26899.81,
+        "raw_crossings": 56
       },
-      "id": "Q185",
+      "id": "Q138",
       "template": "T7"
     },
     {
@@ -3159,29 +2521,14 @@
         "realKnownCause/rogue_agent_key_updown.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/rogue_agent_key_updown.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realKnownCause/rogue_agent_key_updown.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2014-07-10",
       "meta": {
         "extremum": "max",
         "value": 288.207531,
         "timestamp": "2014-07-10 20:35:00"
       },
-      "id": "Q186",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realKnownCause/rogue_agent_key_updown.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realKnownCause/rogue_agent_key_updown.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2014-07-06",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2014-07-06 20:35:00"
-      },
-      "id": "Q187",
+      "id": "Q139",
       "template": "T1"
     },
     {
@@ -3198,7 +2545,7 @@
         "t0": "2014-07-14 17:00:00",
         "t1": "2014-07-15 15:00:00"
       },
-      "id": "Q188",
+      "id": "Q140",
       "template": "T2"
     },
     {
@@ -3215,7 +2562,7 @@
         "t0": "2014-07-16 21:50:00",
         "t1": "2014-07-17 19:50:00"
       },
-      "id": "Q189",
+      "id": "Q141",
       "template": "T2"
     },
     {
@@ -3224,14 +2571,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 0.0,
       "signed": true,
       "question": "In telemetry stream 'realKnownCause/rogue_agent_key_updown.csv', by how much does the median of the last 10% of readings (last 531 rows) differ from the median of the first 20% of readings (first 1063 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 0.0,
-        "median_last_10pct": 0.0
+        "median_last_10pct": 0.0,
+        "iqr": 0.0
       },
-      "id": "Q190",
+      "id": "Q142",
       "template": "T4"
     },
     {
@@ -3247,20 +2597,21 @@
         "t0": "2014-07-16 01:20:00",
         "t1": "2014-07-16 11:30:00"
       },
-      "id": "Q191",
+      "id": "Q143",
       "template": "T6"
     },
     {
       "streams": [
         "realKnownCause/rogue_agent_key_updown.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realKnownCause/rogue_agent_key_updown.csv', how many separate times does the value cross strictly above 9.3276 after previously being strictly below 9.3276 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 48,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realKnownCause/rogue_agent_key_updown.csv', how many separate times does the value cross strictly above 9.3276 after previously being strictly below 9.3276 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 9.327561
+        "p99": 9.327561,
+        "raw_crossings": 48
       },
-      "id": "Q192",
+      "id": "Q144",
       "template": "T7"
     },
     {
@@ -3268,14 +2619,14 @@
         "realTraffic/TravelTime_387.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-08-18",
       "meta": {
         "extremum": "max",
         "value": 5059.0,
         "timestamp": "2015-08-18 16:26:00"
       },
-      "id": "Q193",
+      "id": "Q145",
       "template": "T1"
     },
     {
@@ -3283,14 +2634,14 @@
         "realTraffic/TravelTime_387.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-10",
       "meta": {
         "extremum": "min",
         "value": 9.0,
         "timestamp": "2015-09-10 05:39:00"
       },
-      "id": "Q194",
+      "id": "Q146",
       "template": "T1"
     },
     {
@@ -3307,7 +2658,7 @@
         "t0": "2015-07-27 10:56:00",
         "t1": "2015-07-31 18:01:00"
       },
-      "id": "Q195",
+      "id": "Q147",
       "template": "T2"
     },
     {
@@ -3324,7 +2675,7 @@
         "t0": "2015-08-17 11:51:00",
         "t1": "2015-08-20 01:54:00"
       },
-      "id": "Q196",
+      "id": "Q148",
       "template": "T2"
     },
     {
@@ -3341,7 +2692,7 @@
         "t0": "2015-08-31 15:44:00",
         "t1": "2015-09-01 13:06:00"
       },
-      "id": "Q197",
+      "id": "Q149",
       "template": "T2"
     },
     {
@@ -3355,7 +2706,7 @@
         "median_first_20pct": 220.5,
         "median_last_10pct": 142.5
       },
-      "id": "Q198",
+      "id": "Q150",
       "template": "T3"
     },
     {
@@ -3364,14 +2715,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 233.0,
       "signed": true,
       "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', by how much does the median of the last 10% of readings (last 250 rows) differ from the median of the first 20% of readings (first 500 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -78.0,
       "meta": {
         "median_first_20pct": 220.5,
-        "median_last_10pct": 142.5
+        "median_last_10pct": 142.5,
+        "iqr": 233.0
       },
-      "id": "Q199",
+      "id": "Q151",
       "template": "T4"
     },
     {
@@ -3387,20 +2741,21 @@
         "t0": "2015-08-07 13:10:00",
         "t1": "2015-08-12 16:32:00"
       },
-      "id": "Q200",
+      "id": "Q152",
       "template": "T6"
     },
     {
       "streams": [
         "realTraffic/TravelTime_387.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', how many separate times does the value cross strictly above 1920.54 after previously being strictly below 1920.54 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 10,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTraffic/TravelTime_387.csv', how many separate times does the value cross strictly above 1920.54 after previously being strictly below 1920.54 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 1920.54
+        "p99": 1920.54,
+        "raw_crossings": 10
       },
-      "id": "Q201",
+      "id": "Q153",
       "template": "T7"
     },
     {
@@ -3408,29 +2763,14 @@
         "realTraffic/occupancy_6005.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/occupancy_6005.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/occupancy_6005.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-15",
       "meta": {
         "extremum": "max",
         "value": 22.28,
         "timestamp": "2015-09-15 06:55:00"
       },
-      "id": "Q202",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTraffic/occupancy_6005.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/occupancy_6005.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-09-02",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-09-02 02:40:00"
-      },
-      "id": "Q203",
+      "id": "Q154",
       "template": "T1"
     },
     {
@@ -3447,7 +2787,7 @@
         "t0": "2015-09-14 17:45:00",
         "t1": "2015-09-15 17:24:00"
       },
-      "id": "Q204",
+      "id": "Q155",
       "template": "T2"
     },
     {
@@ -3461,7 +2801,7 @@
         "median_first_20pct": 4.5,
         "median_last_10pct": 3.06
       },
-      "id": "Q205",
+      "id": "Q156",
       "template": "T3"
     },
     {
@@ -3470,27 +2810,31 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 4.23,
       "signed": true,
       "question": "In telemetry stream 'realTraffic/occupancy_6005.csv', by how much does the median of the last 10% of readings (last 238 rows) differ from the median of the first 20% of readings (first 476 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -1.44,
       "meta": {
         "median_first_20pct": 4.5,
-        "median_last_10pct": 3.06
+        "median_last_10pct": 3.06,
+        "iqr": 4.23
       },
-      "id": "Q206",
+      "id": "Q157",
       "template": "T4"
     },
     {
       "streams": [
         "realTraffic/occupancy_6005.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTraffic/occupancy_6005.csv', how many separate times does the value cross strictly above 15.9757 after previously being strictly below 15.9757 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 23,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTraffic/occupancy_6005.csv', how many separate times does the value cross strictly above 15.9757 after previously being strictly below 15.9757 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 15.9757
+        "p99": 15.9757,
+        "raw_crossings": 23
       },
-      "id": "Q207",
+      "id": "Q158",
       "template": "T7"
     },
     {
@@ -3498,14 +2842,14 @@
         "realTraffic/occupancy_t4013.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-17",
       "meta": {
         "extremum": "max",
         "value": 43.06,
         "timestamp": "2015-09-17 07:55:00"
       },
-      "id": "Q208",
+      "id": "Q159",
       "template": "T1"
     },
     {
@@ -3513,14 +2857,14 @@
         "realTraffic/occupancy_t4013.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-17",
       "meta": {
         "extremum": "min",
         "value": 0.0,
         "timestamp": "2015-09-17 04:45:00"
       },
-      "id": "Q209",
+      "id": "Q160",
       "template": "T1"
     },
     {
@@ -3537,7 +2881,7 @@
         "t0": "2015-09-16 00:59:00",
         "t1": "2015-09-16 13:19:00"
       },
-      "id": "Q210",
+      "id": "Q161",
       "template": "T2"
     },
     {
@@ -3554,7 +2898,7 @@
         "t0": "2015-09-17 00:20:00",
         "t1": "2015-09-17 13:10:00"
       },
-      "id": "Q211",
+      "id": "Q162",
       "template": "T2"
     },
     {
@@ -3568,7 +2912,7 @@
         "median_first_20pct": 8.44,
         "median_last_10pct": 6.53
       },
-      "id": "Q212",
+      "id": "Q163",
       "template": "T3"
     },
     {
@@ -3577,14 +2921,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 5.77,
       "signed": true,
       "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', by how much does the median of the last 10% of readings (last 250 rows) differ from the median of the first 20% of readings (first 500 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -1.91,
       "meta": {
         "median_first_20pct": 8.44,
-        "median_last_10pct": 6.53
+        "median_last_10pct": 6.53,
+        "iqr": 5.77
       },
-      "id": "Q213",
+      "id": "Q164",
       "template": "T4"
     },
     {
@@ -3600,20 +2947,21 @@
         "t0": "2015-09-16 16:50:00",
         "t1": "2015-09-16 20:10:00"
       },
-      "id": "Q214",
+      "id": "Q165",
       "template": "T6"
     },
     {
       "streams": [
         "realTraffic/occupancy_t4013.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', how many separate times does the value cross strictly above 19.5661 after previously being strictly below 19.5661 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 13,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTraffic/occupancy_t4013.csv', how many separate times does the value cross strictly above 19.5661 after previously being strictly below 19.5661 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 19.5661
+        "p99": 19.5661,
+        "raw_crossings": 13
       },
-      "id": "Q215",
+      "id": "Q166",
       "template": "T7"
     },
     {
@@ -3621,14 +2969,14 @@
         "realTraffic/speed_7578.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/speed_7578.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/speed_7578.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-15",
       "meta": {
         "extremum": "max",
         "value": 90.0,
         "timestamp": "2015-09-15 04:55:00"
       },
-      "id": "Q216",
+      "id": "Q167",
       "template": "T1"
     },
     {
@@ -3636,14 +2984,14 @@
         "realTraffic/speed_7578.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/speed_7578.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/speed_7578.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-16",
       "meta": {
         "extremum": "min",
         "value": 1.0,
         "timestamp": "2015-09-16 17:10:00"
       },
-      "id": "Q217",
+      "id": "Q168",
       "template": "T1"
     },
     {
@@ -3660,7 +3008,7 @@
         "t0": "2015-09-11 15:34:00",
         "t1": "2015-09-11 17:54:00"
       },
-      "id": "Q218",
+      "id": "Q169",
       "template": "T2"
     },
     {
@@ -3677,7 +3025,7 @@
         "t0": "2015-09-15 13:26:00",
         "t1": "2015-09-15 15:54:00"
       },
-      "id": "Q219",
+      "id": "Q170",
       "template": "T2"
     },
     {
@@ -3694,7 +3042,7 @@
         "t0": "2015-09-16 13:04:00",
         "t1": "2015-09-16 15:20:00"
       },
-      "id": "Q220",
+      "id": "Q171",
       "template": "T2"
     },
     {
@@ -3711,7 +3059,7 @@
         "t0": "2015-09-16 16:00:00",
         "t1": "2015-09-16 18:20:00"
       },
-      "id": "Q221",
+      "id": "Q172",
       "template": "T2"
     },
     {
@@ -3725,7 +3073,7 @@
         "median_first_20pct": 66.0,
         "median_last_10pct": 62.0
       },
-      "id": "Q222",
+      "id": "Q173",
       "template": "T3"
     },
     {
@@ -3734,14 +3082,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 5.0,
       "signed": true,
       "question": "In telemetry stream 'realTraffic/speed_7578.csv', by how much does the median of the last 10% of readings (last 112 rows) differ from the median of the first 20% of readings (first 225 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -4.0,
       "meta": {
         "median_first_20pct": 66.0,
-        "median_last_10pct": 62.0
+        "median_last_10pct": 62.0,
+        "iqr": 5.0
       },
-      "id": "Q223",
+      "id": "Q174",
       "template": "T4"
     },
     {
@@ -3757,20 +3108,21 @@
         "t0": "2015-09-13 11:56:00",
         "t1": "2015-09-14 14:55:00"
       },
-      "id": "Q224",
+      "id": "Q175",
       "template": "T6"
     },
     {
       "streams": [
         "realTraffic/speed_7578.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTraffic/speed_7578.csv', how many separate times does the value cross strictly above 76 after previously being strictly below 76 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 8,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTraffic/speed_7578.csv', how many separate times does the value cross strictly above 76 after previously being strictly below 76 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 76.0
+        "p99": 76.0,
+        "raw_crossings": 8
       },
-      "id": "Q225",
+      "id": "Q176",
       "template": "T7"
     },
     {
@@ -3778,14 +3130,14 @@
         "realTraffic/speed_t4013.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/speed_t4013.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/speed_t4013.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-13",
       "meta": {
         "extremum": "max",
         "value": 77.0,
         "timestamp": "2015-09-13 22:53:00"
       },
-      "id": "Q226",
+      "id": "Q177",
       "template": "T1"
     },
     {
@@ -3793,14 +3145,14 @@
         "realTraffic/speed_t4013.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTraffic/speed_t4013.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTraffic/speed_t4013.csv', on what date (YYYY-MM-DD) does the single lowest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-09-17",
       "meta": {
         "extremum": "min",
         "value": 11.0,
         "timestamp": "2015-09-17 08:15:00"
       },
-      "id": "Q227",
+      "id": "Q178",
       "template": "T1"
     },
     {
@@ -3817,7 +3169,7 @@
         "t0": "2015-09-16 00:44:00",
         "t1": "2015-09-16 13:14:00"
       },
-      "id": "Q228",
+      "id": "Q179",
       "template": "T2"
     },
     {
@@ -3834,7 +3186,7 @@
         "t0": "2015-09-17 00:30:00",
         "t1": "2015-09-17 13:30:00"
       },
-      "id": "Q229",
+      "id": "Q180",
       "template": "T2"
     },
     {
@@ -3848,7 +3200,7 @@
         "median_first_20pct": 62.0,
         "median_last_10pct": 62.0
       },
-      "id": "Q230",
+      "id": "Q181",
       "template": "T3"
     },
     {
@@ -3857,14 +3209,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 4.0,
       "signed": true,
       "question": "In telemetry stream 'realTraffic/speed_t4013.csv', by how much does the median of the last 10% of readings (last 249 rows) differ from the median of the first 20% of readings (first 499 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 62.0,
-        "median_last_10pct": 62.0
+        "median_last_10pct": 62.0,
+        "iqr": 4.0
       },
-      "id": "Q231",
+      "id": "Q182",
       "template": "T4"
     },
     {
@@ -3880,20 +3235,21 @@
         "t0": "2015-09-16 16:50:00",
         "t1": "2015-09-16 20:15:00"
       },
-      "id": "Q232",
+      "id": "Q183",
       "template": "T6"
     },
     {
       "streams": [
         "realTraffic/speed_t4013.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTraffic/speed_t4013.csv', how many separate times does the value cross strictly above 72 after previously being strictly below 72 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 15,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTraffic/speed_t4013.csv', how many separate times does the value cross strictly above 72 after previously being strictly below 72 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "6-20",
       "meta": {
-        "p99": 72.0
+        "p99": 72.0,
+        "raw_crossings": 15
       },
-      "id": "Q233",
+      "id": "Q184",
       "template": "T7"
     },
     {
@@ -3901,29 +3257,14 @@
         "realTweets/Twitter_volume_AMZN.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_AMZN.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_AMZN.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-03-11",
       "meta": {
         "extremum": "max",
         "value": 1673.0,
         "timestamp": "2015-03-11 20:57:53"
       },
-      "id": "Q234",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTweets/Twitter_volume_AMZN.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_AMZN.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-03-11",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-03-11 07:02:53"
-      },
-      "id": "Q235",
+      "id": "Q185",
       "template": "T1"
     },
     {
@@ -3940,7 +3281,7 @@
         "t0": "2015-03-05 03:22:53",
         "t1": "2015-03-06 12:12:53"
       },
-      "id": "Q236",
+      "id": "Q186",
       "template": "T2"
     },
     {
@@ -3957,7 +3298,7 @@
         "t0": "2015-03-11 04:32:53",
         "t1": "2015-03-12 13:22:53"
       },
-      "id": "Q237",
+      "id": "Q187",
       "template": "T2"
     },
     {
@@ -3974,7 +3315,7 @@
         "t0": "2015-04-01 05:32:53",
         "t1": "2015-04-02 14:22:53"
       },
-      "id": "Q238",
+      "id": "Q188",
       "template": "T2"
     },
     {
@@ -3991,7 +3332,7 @@
         "t0": "2015-04-07 12:27:53",
         "t1": "2015-04-08 21:17:53"
       },
-      "id": "Q239",
+      "id": "Q189",
       "template": "T2"
     },
     {
@@ -4005,7 +3346,7 @@
         "median_first_20pct": 52.0,
         "median_last_10pct": 46.0
       },
-      "id": "Q240",
+      "id": "Q190",
       "template": "T3"
     },
     {
@@ -4014,14 +3355,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 29.0,
       "signed": true,
       "question": "In telemetry stream 'realTweets/Twitter_volume_AMZN.csv', by how much does the median of the last 10% of readings (last 1583 rows) differ from the median of the first 20% of readings (first 3166 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -6.0,
       "meta": {
         "median_first_20pct": 52.0,
-        "median_last_10pct": 46.0
+        "median_last_10pct": 46.0,
+        "iqr": 29.0
       },
-      "id": "Q241",
+      "id": "Q191",
       "template": "T4"
     },
     {
@@ -4038,7 +3382,7 @@
         "t1": "2015-03-22 23:57:53",
         "rows": 2016
       },
-      "id": "Q242",
+      "id": "Q192",
       "template": "T5"
     },
     {
@@ -4054,20 +3398,21 @@
         "t0": "2015-03-19 02:47:53",
         "t1": "2015-03-25 16:02:53"
       },
-      "id": "Q243",
+      "id": "Q193",
       "template": "T6"
     },
     {
       "streams": [
         "realTweets/Twitter_volume_AMZN.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_AMZN.csv', how many separate times does the value cross strictly above 135 after previously being strictly below 135 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 84,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_AMZN.csv', how many separate times does the value cross strictly above 135 after previously being strictly below 135 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 135.0
+        "p99": 135.0,
+        "raw_crossings": 84
       },
-      "id": "Q244",
+      "id": "Q194",
       "template": "T7"
     },
     {
@@ -4075,29 +3420,14 @@
         "realTweets/Twitter_volume_CRM.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_CRM.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_CRM.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-03-19",
       "meta": {
         "extremum": "max",
         "value": 209.0,
         "timestamp": "2015-03-19 23:07:53"
       },
-      "id": "Q245",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTweets/Twitter_volume_CRM.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_CRM.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-02-27",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-02-27 00:32:53"
-      },
-      "id": "Q246",
+      "id": "Q195",
       "template": "T1"
     },
     {
@@ -4114,7 +3444,7 @@
         "t0": "2015-03-08 21:02:53",
         "t1": "2015-03-10 17:12:53"
       },
-      "id": "Q247",
+      "id": "Q196",
       "template": "T2"
     },
     {
@@ -4131,7 +3461,7 @@
         "t0": "2015-03-19 01:02:53",
         "t1": "2015-03-20 21:12:53"
       },
-      "id": "Q248",
+      "id": "Q197",
       "template": "T2"
     },
     {
@@ -4148,7 +3478,7 @@
         "t0": "2015-03-25 21:02:53",
         "t1": "2015-03-27 17:12:53"
       },
-      "id": "Q249",
+      "id": "Q198",
       "template": "T2"
     },
     {
@@ -4162,7 +3492,7 @@
         "median_first_20pct": 2.0,
         "median_last_10pct": 2.0
       },
-      "id": "Q250",
+      "id": "Q199",
       "template": "T3"
     },
     {
@@ -4171,14 +3501,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 4.0,
       "signed": true,
       "question": "In telemetry stream 'realTweets/Twitter_volume_CRM.csv', by how much does the median of the last 10% of readings (last 1590 rows) differ from the median of the first 20% of readings (first 3180 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 2.0,
-        "median_last_10pct": 2.0
+        "median_last_10pct": 2.0,
+        "iqr": 4.0
       },
-      "id": "Q251",
+      "id": "Q200",
       "template": "T4"
     },
     {
@@ -4194,20 +3527,21 @@
         "t0": "2015-03-13 11:52:53",
         "t1": "2015-03-16 06:22:53"
       },
-      "id": "Q252",
+      "id": "Q201",
       "template": "T6"
     },
     {
       "streams": [
         "realTweets/Twitter_volume_CRM.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_CRM.csv', how many separate times does the value cross strictly above 18 after previously being strictly below 18 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 78,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_CRM.csv', how many separate times does the value cross strictly above 18 after previously being strictly below 18 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 18.0
+        "p99": 18.0,
+        "raw_crossings": 78
       },
-      "id": "Q253",
+      "id": "Q202",
       "template": "T7"
     },
     {
@@ -4215,29 +3549,14 @@
         "realTweets/Twitter_volume_FB.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_FB.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_FB.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-04-03",
       "meta": {
         "extremum": "max",
         "value": 1258.0,
         "timestamp": "2015-04-03 17:47:53"
       },
-      "id": "Q254",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTweets/Twitter_volume_FB.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_FB.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-03-08",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-03-08 02:42:53"
-      },
-      "id": "Q255",
+      "id": "Q203",
       "template": "T1"
     },
     {
@@ -4254,7 +3573,7 @@
         "t0": "2015-03-14 22:12:53",
         "t1": "2015-03-17 16:02:53"
       },
-      "id": "Q256",
+      "id": "Q204",
       "template": "T2"
     },
     {
@@ -4271,7 +3590,7 @@
         "t0": "2015-04-02 08:52:53",
         "t1": "2015-04-05 02:42:53"
       },
-      "id": "Q257",
+      "id": "Q205",
       "template": "T2"
     },
     {
@@ -4285,7 +3604,7 @@
         "median_first_20pct": 13.5,
         "median_last_10pct": 13.0
       },
-      "id": "Q258",
+      "id": "Q206",
       "template": "T3"
     },
     {
@@ -4294,14 +3613,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 13.0,
       "signed": true,
       "question": "In telemetry stream 'realTweets/Twitter_volume_FB.csv', by how much does the median of the last 10% of readings (last 1583 rows) differ from the median of the first 20% of readings (first 3166 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -0.5,
       "meta": {
         "median_first_20pct": 13.5,
-        "median_last_10pct": 13.0
+        "median_last_10pct": 13.0,
+        "iqr": 13.0
       },
-      "id": "Q259",
+      "id": "Q207",
       "template": "T4"
     },
     {
@@ -4317,20 +3639,21 @@
         "t0": "2015-03-22 21:42:53",
         "t1": "2015-03-28 03:12:53"
       },
-      "id": "Q260",
+      "id": "Q208",
       "template": "T6"
     },
     {
       "streams": [
         "realTweets/Twitter_volume_FB.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_FB.csv', how many separate times does the value cross strictly above 74 after previously being strictly below 74 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 66,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_FB.csv', how many separate times does the value cross strictly above 74 after previously being strictly below 74 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 74.0
+        "p99": 74.0,
+        "raw_crossings": 66
       },
-      "id": "Q261",
+      "id": "Q209",
       "template": "T7"
     },
     {
@@ -4338,29 +3661,14 @@
         "realTweets/Twitter_volume_GOOG.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_GOOG.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_GOOG.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-04-01",
       "meta": {
         "extremum": "max",
         "value": 465.0,
         "timestamp": "2015-04-01 19:17:53"
       },
-      "id": "Q262",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTweets/Twitter_volume_GOOG.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_GOOG.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-03-01",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-03-01 07:42:53"
-      },
-      "id": "Q263",
+      "id": "Q210",
       "template": "T1"
     },
     {
@@ -4377,7 +3685,7 @@
         "t0": "2015-03-13 03:52:53",
         "t1": "2015-03-15 08:57:53"
       },
-      "id": "Q264",
+      "id": "Q211",
       "template": "T2"
     },
     {
@@ -4394,7 +3702,7 @@
         "t0": "2015-03-22 06:22:53",
         "t1": "2015-03-23 15:22:53"
       },
-      "id": "Q265",
+      "id": "Q212",
       "template": "T2"
     },
     {
@@ -4411,7 +3719,7 @@
         "t0": "2015-03-31 12:57:53",
         "t1": "2015-04-01 21:57:53"
       },
-      "id": "Q266",
+      "id": "Q213",
       "template": "T2"
     },
     {
@@ -4425,7 +3733,7 @@
         "median_first_20pct": 17.0,
         "median_last_10pct": 16.0
       },
-      "id": "Q267",
+      "id": "Q214",
       "template": "T3"
     },
     {
@@ -4434,14 +3742,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 15.0,
       "signed": true,
       "question": "In telemetry stream 'realTweets/Twitter_volume_GOOG.csv', by how much does the median of the last 10% of readings (last 1584 rows) differ from the median of the first 20% of readings (first 3168 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": -1.0,
       "meta": {
         "median_first_20pct": 17.0,
-        "median_last_10pct": 16.0
+        "median_last_10pct": 16.0,
+        "iqr": 15.0
       },
-      "id": "Q268",
+      "id": "Q215",
       "template": "T4"
     },
     {
@@ -4457,20 +3768,21 @@
         "t0": "2015-03-26 06:37:53",
         "t1": "2015-03-28 21:42:53"
       },
-      "id": "Q269",
+      "id": "Q216",
       "template": "T6"
     },
     {
       "streams": [
         "realTweets/Twitter_volume_GOOG.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_GOOG.csv', how many separate times does the value cross strictly above 86 after previously being strictly below 86 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 75,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_GOOG.csv', how many separate times does the value cross strictly above 86 after previously being strictly below 86 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 86.0
+        "p99": 86.0,
+        "raw_crossings": 75
       },
-      "id": "Q270",
+      "id": "Q217",
       "template": "T7"
     },
     {
@@ -4478,29 +3790,14 @@
         "realTweets/Twitter_volume_KO.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_KO.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_KO.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-04-14",
       "meta": {
         "extremum": "max",
         "value": 2241.0,
         "timestamp": "2015-04-14 14:52:53"
       },
-      "id": "Q271",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTweets/Twitter_volume_KO.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_KO.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-02-28",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-02-28 04:02:53"
-      },
-      "id": "Q272",
+      "id": "Q218",
       "template": "T1"
     },
     {
@@ -4517,7 +3814,7 @@
         "t0": "2015-03-19 15:12:53",
         "t1": "2015-03-21 11:12:53"
       },
-      "id": "Q273",
+      "id": "Q219",
       "template": "T2"
     },
     {
@@ -4534,7 +3831,7 @@
         "t0": "2015-04-08 01:42:53",
         "t1": "2015-04-09 21:42:53"
       },
-      "id": "Q274",
+      "id": "Q220",
       "template": "T2"
     },
     {
@@ -4551,7 +3848,7 @@
         "t0": "2015-04-13 16:52:53",
         "t1": "2015-04-15 12:52:53"
       },
-      "id": "Q275",
+      "id": "Q221",
       "template": "T2"
     },
     {
@@ -4565,7 +3862,7 @@
         "median_first_20pct": 7.0,
         "median_last_10pct": 8.0
       },
-      "id": "Q276",
+      "id": "Q222",
       "template": "T3"
     },
     {
@@ -4574,14 +3871,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 8.0,
       "signed": true,
       "question": "In telemetry stream 'realTweets/Twitter_volume_KO.csv', by how much does the median of the last 10% of readings (last 1585 rows) differ from the median of the first 20% of readings (first 3170 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 1.0,
       "meta": {
         "median_first_20pct": 7.0,
-        "median_last_10pct": 8.0
+        "median_last_10pct": 8.0,
+        "iqr": 8.0
       },
-      "id": "Q277",
+      "id": "Q223",
       "template": "T4"
     },
     {
@@ -4597,20 +3897,21 @@
         "t0": "2015-03-27 08:02:53",
         "t1": "2015-04-02 04:47:53"
       },
-      "id": "Q278",
+      "id": "Q224",
       "template": "T6"
     },
     {
       "streams": [
         "realTweets/Twitter_volume_KO.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_KO.csv', how many separate times does the value cross strictly above 68 after previously being strictly below 68 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 86,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_KO.csv', how many separate times does the value cross strictly above 68 after previously being strictly below 68 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 68.0
+        "p99": 68.0,
+        "raw_crossings": 86
       },
-      "id": "Q279",
+      "id": "Q225",
       "template": "T7"
     },
     {
@@ -4618,29 +3919,14 @@
         "realTweets/Twitter_volume_PFE.csv"
       ],
       "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_PFE.csv', on what date (YYYY-MM-DD) does the single highest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_PFE.csv', on what date (YYYY-MM-DD) does the single highest value occur? Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
       "ground_truth": "2015-02-26",
       "meta": {
         "extremum": "max",
         "value": 36.0,
         "timestamp": "2015-02-26 21:57:53"
       },
-      "id": "Q280",
-      "template": "T1"
-    },
-    {
-      "streams": [
-        "realTweets/Twitter_volume_PFE.csv"
-      ],
-      "answer_type": "exact_date",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_PFE.csv', on what date (YYYY-MM-DD) does the single lowest value occur? (If tied, give the earliest date.) Return JSON {\"answer\": \"YYYY-MM-DD\"}.",
-      "ground_truth": "2015-02-26",
-      "meta": {
-        "extremum": "min",
-        "value": 0.0,
-        "timestamp": "2015-02-26 22:27:53"
-      },
-      "id": "Q281",
+      "id": "Q226",
       "template": "T1"
     },
     {
@@ -4657,7 +3943,7 @@
         "t0": "2015-03-02 04:52:53",
         "t1": "2015-03-03 13:52:53"
       },
-      "id": "Q282",
+      "id": "Q227",
       "template": "T2"
     },
     {
@@ -4674,7 +3960,7 @@
         "t0": "2015-03-03 18:02:53",
         "t1": "2015-03-05 03:02:53"
       },
-      "id": "Q283",
+      "id": "Q228",
       "template": "T2"
     },
     {
@@ -4691,7 +3977,7 @@
         "t0": "2015-03-13 03:27:53",
         "t1": "2015-03-14 12:27:53"
       },
-      "id": "Q284",
+      "id": "Q229",
       "template": "T2"
     },
     {
@@ -4708,7 +3994,7 @@
         "t0": "2015-04-07 07:12:53",
         "t1": "2015-04-08 16:12:53"
       },
-      "id": "Q285",
+      "id": "Q230",
       "template": "T2"
     },
     {
@@ -4717,14 +4003,17 @@
       ],
       "answer_type": "number",
       "rel_tol": 0.15,
+      "iqr_tol_frac": 0.05,
+      "iqr": 1.0,
       "signed": true,
       "question": "In telemetry stream 'realTweets/Twitter_volume_PFE.csv', by how much does the median of the last 10% of readings (last 1585 rows) differ from the median of the first 20% of readings (first 3171 rows), computed as `median(last 10%) - median(first 20%)` (signed number)? Return JSON {\"answer\": <number>}.",
       "ground_truth": 0.0,
       "meta": {
         "median_first_20pct": 0.0,
-        "median_last_10pct": 0.0
+        "median_last_10pct": 0.0,
+        "iqr": 1.0
       },
-      "id": "Q286",
+      "id": "Q231",
       "template": "T4"
     },
     {
@@ -4741,7 +4030,7 @@
         "t1": "2015-03-22 23:57:53",
         "rows": 2016
       },
-      "id": "Q287",
+      "id": "Q232",
       "template": "T5"
     },
     {
@@ -4757,20 +4046,21 @@
         "t0": "2015-03-22 10:42:53",
         "t1": "2015-03-30 08:52:53"
       },
-      "id": "Q288",
+      "id": "Q233",
       "template": "T6"
     },
     {
       "streams": [
         "realTweets/Twitter_volume_PFE.csv"
       ],
-      "answer_type": "crossing_count",
-      "question": "In telemetry stream 'realTweets/Twitter_volume_PFE.csv', how many separate times does the value cross strictly above 6 after previously being strictly below 6 (remaining above for consecutive readings counts as one crossing)? Return JSON {\"answer\": <integer>}.",
-      "ground_truth": 126,
+      "answer_type": "crossing_band",
+      "question": "In telemetry stream 'realTweets/Twitter_volume_PFE.csv', how many separate times does the value cross strictly above 6 after previously being strictly below 6 (remaining above for consecutive readings counts as one crossing)? Classify the count into one of these exact bands: '0', '1-5', '6-20', or 'more than 20'. Return JSON {\"answer\": \"0\"|\"1-5\"|\"6-20\"|\"more than 20\"}.",
+      "ground_truth": "more than 20",
       "meta": {
-        "p99": 6.0
+        "p99": 6.0,
+        "raw_crossings": 126
       },
-      "id": "Q289",
+      "id": "Q234",
       "template": "T7"
     },
     {
@@ -4792,7 +4082,7 @@
           "realAWSCloudwatch/ec2_cpu_utilization_ac20cd.csv": 2.8776
         }
       },
-      "id": "Q290",
+      "id": "Q235",
       "template": "T8"
     },
     {
@@ -4814,7 +4104,7 @@
           "realAdExchange/exchange-4_cpc_results.csv": 42.9393
         }
       },
-      "id": "Q291",
+      "id": "Q236",
       "template": "T8"
     },
     {
@@ -4836,7 +4126,7 @@
           "realKnownCause/nyc_taxi.csv": 2.3362
         }
       },
-      "id": "Q292",
+      "id": "Q237",
       "template": "T8"
     },
     {
@@ -4858,7 +4148,7 @@
           "realTraffic/speed_7578.csv": 1.3636
         }
       },
-      "id": "Q293",
+      "id": "Q238",
       "template": "T8"
     },
     {
@@ -4880,7 +4170,7 @@
           "realTweets/Twitter_volume_GOOG.csv": 29.0625
         }
       },
-      "id": "Q294",
+      "id": "Q239",
       "template": "T8"
     }
   ]
