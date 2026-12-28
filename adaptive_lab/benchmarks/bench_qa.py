@@ -39,7 +39,9 @@ import random
 import re
 import statistics
 import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -1190,6 +1192,34 @@ def _is_context_overflow_error(status_code: int, body_text: str) -> bool:
     )
 
 
+def _post_with_retry(
+    client: httpx.Client,
+    url: str,
+    *,
+    headers: dict[str, str],
+    body: dict[str, Any],
+    max_retries: int = 4,
+) -> tuple[httpx.Response | None, str | None]:
+    """POST with exponential backoff on HTTP 429/5xx or transient transport/timeout errors."""
+    last_err: str | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            resp = client.post(url, headers=headers, json=body)
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
+                retry_after = resp.headers.get("retry-after")
+                delay = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else (1.5 * (2**attempt))
+                time.sleep(min(delay, 30.0))
+                continue
+            return resp, None
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            last_err = f"{type(exc).__name__}: {exc}"
+            if attempt < max_retries:
+                time.sleep(min(1.5 * (2**attempt), 20.0))
+                continue
+            return None, last_err
+    return None, last_err or "Unknown transport error"
+
+
 def _call_llm_single_question(
     *,
     provider: str,
@@ -1228,7 +1258,19 @@ def _call_llm_single_question(
                 }
                 if allow_inspect:
                     body["tools"] = [INSPECT_TOOL_ANTHROPIC]
-                resp = client.post(f"{base_url}/v1/messages", headers=headers, json=body)
+                resp, net_err = _post_with_retry(
+                    client, f"{base_url}/v1/messages", headers=headers, body=body
+                )
+                if net_err is not None or resp is None:
+                    return {
+                        "reply": "",
+                        "error": net_err or "Transport error",
+                        "not_runnable": False,
+                        "finish_reason": None,
+                        "prompt_tokens": total_prompt_tok,
+                        "completion_tokens": total_completion_tok,
+                        "tool_calls": tool_calls_log,
+                    }
                 if resp.status_code >= 400:
                     return {
                         "reply": "",
@@ -1304,7 +1346,19 @@ def _call_llm_single_question(
             if allow_inspect:
                 body["tools"] = [INSPECT_TOOL_OPENAI]
                 body["tool_choice"] = "auto"
-            resp = client.post(f"{base_url}/chat/completions", headers=headers, json=body)
+            resp, net_err = _post_with_retry(
+                client, f"{base_url}/chat/completions", headers=headers, body=body
+            )
+            if net_err is not None or resp is None:
+                return {
+                    "reply": "",
+                    "error": net_err or "Transport error",
+                    "not_runnable": False,
+                    "finish_reason": None,
+                    "prompt_tokens": total_prompt_tok,
+                    "completion_tokens": total_completion_tok,
+                    "tool_calls": tool_calls_log,
+                }
             if resp.status_code >= 400:
                 return {
                     "reply": "",
@@ -1501,16 +1555,24 @@ def run_live_benchmark(
     temperature: float,
     max_tokens: int,
     context_limit: int,
+    concurrency: int,
     results_out: Path,
 ) -> str:
-    """Execute live benchmark across all 6 conditions and produce Tables A, B, C + plain verdict lines."""
+    """Execute live benchmark concurrently across all 6 conditions and produce Tables A, B, C + plain verdicts."""
     all_records: dict[str, list[dict[str, Any]]] = {}
     cond_stats: dict[str, dict[str, Any]] = {}
+    workers = max(1, int(concurrency))
+    sys_tok = count_tokens(SYSTEM_PROMPT, enc)
 
     for cond_key, cond_label in CONDITIONS:
         reps = 1 if cond_key == "raw_csv" else repeats_c2_to_6
         allow_inspect = cond_key == "packet_plus_inspect"
-        sys_tok = count_tokens(SYSTEM_PROMPT, enc)
+
+        # Precompute prompts and prompt token counts once per condition
+        precomputed: list[tuple[dict[str, Any], str, int]] = []
+        for q in questions:
+            prompt = build_condition_prompt(cond_key, q, bundles)
+            precomputed.append((q, prompt, sys_tok + count_tokens(prompt, enc)))
 
         records: list[dict[str, Any]] = []
         rep_overall_accs: list[float] = []
@@ -1522,116 +1584,147 @@ def run_live_benchmark(
         total_runnable_all = 0
         total_not_runnable_all = 0
 
+        def _eval_one(rep: int, q: dict[str, Any], prompt: str, est_p_tok: int) -> dict[str, Any]:
+            if cond_key == "raw_csv" and (est_p_tok + 512 > context_limit):
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "template": q["template"],
+                    "streams": q["streams"],
+                    "prompt": prompt,
+                    "reply": "",
+                    "ground_truth": q["ground_truth"],
+                    "parsed": None,
+                    "correct": False,
+                    "not_runnable": True,
+                    "finish_reason": None,
+                    "error": f"Prompt ({est_p_tok} tok) exceeds context limit ({context_limit})",
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "tool_calls": [],
+                }
+
+            allowed_b = {rel: bundles[rel] for rel in q["streams"]}
+            call = _call_llm_single_question(
+                provider=provider,
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                user_prompt=prompt,
+                allowed_bundles=allowed_b,
+                allow_inspect=allow_inspect,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+
+            if call["not_runnable"] and cond_key == "raw_csv":
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "template": q["template"],
+                    "streams": q["streams"],
+                    "prompt": prompt,
+                    "reply": "",
+                    "ground_truth": q["ground_truth"],
+                    "parsed": None,
+                    "correct": False,
+                    "not_runnable": True,
+                    "finish_reason": None,
+                    "error": call["error"],
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "tool_calls": [],
+                }
+
+            grade = (
+                {"correct": False, "tol1_correct": False, "parsed": None}
+                if call["error"]
+                else grade_answer(q, call["reply"])
+            )
+            rec: dict[str, Any] = {
+                "repeat": rep,
+                "id": q["id"],
+                "template": q["template"],
+                "streams": q["streams"],
+                "prompt": prompt,
+                "reply": call["reply"],
+                "ground_truth": q["ground_truth"],
+                "parsed": grade.get("parsed"),
+                "correct": bool(grade["correct"]),
+                "not_runnable": False,
+                "finish_reason": call.get("finish_reason"),
+                "error": call["error"],
+                "prompt_tokens": int(call["prompt_tokens"]),
+                "completion_tokens": int(call["completion_tokens"]),
+                "tool_calls": call["tool_calls"],
+            }
+            if q["template"] == "T7":
+                rec["tol1_correct"] = bool(grade.get("tol1_correct", rec["correct"]))
+            return rec
+
+        n_q = len(precomputed)
+        log_step = 1 if n_q <= 20 else 10
+
         for rep in range(1, reps + 1):
+            t_rep0 = time.monotonic()
+            rep_records: list[dict[str, Any] | None] = [None] * n_q
+            done_cnt = 0
+            err_cnt = 0
+            nr_cnt = 0
+            ok_cnt = 0
+            tc_cnt = 0
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                future_to_idx = {
+                    pool.submit(_eval_one, rep, q, prompt, est_p_tok): idx
+                    for idx, (q, prompt, est_p_tok) in enumerate(precomputed)
+                }
+                for fut in as_completed(future_to_idx):
+                    idx = future_to_idx[fut]
+                    rec = fut.result()
+                    rep_records[idx] = rec
+                    done_cnt += 1
+                    if rec["not_runnable"]:
+                        nr_cnt += 1
+                    else:
+                        if rec["correct"]:
+                            ok_cnt += 1
+                        if rec["error"]:
+                            err_cnt += 1
+                        tc_cnt += len(rec["tool_calls"])
+                    if done_cnt % log_step == 0 or done_cnt == n_q:
+                        run_so_far = done_cnt - nr_cnt
+                        acc_so_far = (100.0 * ok_cnt / run_so_far) if run_so_far > 0 else 0.0
+                        elapsed = time.monotonic() - t_rep0
+                        print(
+                            f"[{cond_label}] rep {rep}/{reps}: {done_cnt}/{n_q} "
+                            f"(acc={acc_so_far:5.1f}%, err={err_cnt}, nr={nr_cnt}, tools={tc_cnt}, {elapsed:5.1f}s)",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+
             runnable_n = 0
             correct_n = 0
             tpl_runnable: dict[str, int] = defaultdict(int)
             tpl_correct: dict[str, int] = defaultdict(int)
             t7_tol1_correct = 0
 
-            for q in questions:
-                prompt = build_condition_prompt(cond_key, q, bundles)
-                est_p_tok = sys_tok + count_tokens(prompt, enc)
-
-                # Condition 1 context guard: never silently truncate
-                if cond_key == "raw_csv" and (est_p_tok + 512 > context_limit):
+            for rec in rep_records:
+                assert rec is not None
+                records.append(rec)
+                if rec["not_runnable"]:
                     total_not_runnable_all += 1
-                    records.append(
-                        {
-                            "repeat": rep,
-                            "id": q["id"],
-                            "template": q["template"],
-                            "streams": q["streams"],
-                            "prompt": prompt,
-                            "reply": "",
-                            "ground_truth": q["ground_truth"],
-                            "parsed": None,
-                            "correct": False,
-                            "not_runnable": True,
-                            "error": f"Prompt ({est_p_tok} tok) exceeds context limit ({context_limit})",
-                            "prompt_tokens": 0,
-                            "completion_tokens": 0,
-                            "tool_calls": [],
-                        }
-                    )
                     continue
-
-                allowed_b = {rel: bundles[rel] for rel in q["streams"]}
-                call = _call_llm_single_question(
-                    provider=provider,
-                    api_key=api_key,
-                    base_url=base_url,
-                    model=model,
-                    user_prompt=prompt,
-                    allowed_bundles=allowed_b,
-                    allow_inspect=allow_inspect,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
-
-                if call["not_runnable"] and cond_key == "raw_csv":
-                    total_not_runnable_all += 1
-                    records.append(
-                        {
-                            "repeat": rep,
-                            "id": q["id"],
-                            "template": q["template"],
-                            "streams": q["streams"],
-                            "prompt": prompt,
-                            "reply": "",
-                            "ground_truth": q["ground_truth"],
-                            "parsed": None,
-                            "correct": False,
-                            "not_runnable": True,
-                            "error": call["error"],
-                            "prompt_tokens": 0,
-                            "completion_tokens": 0,
-                            "tool_calls": [],
-                        }
-                    )
-                    continue
-
-                grade = (
-                    {"correct": False, "tol1_correct": False, "parsed": None}
-                    if call["error"]
-                    else grade_answer(q, call["reply"])
-                )
-                ok = bool(grade["correct"])
-                tol1_ok = bool(grade.get("tol1_correct", ok))
-                p_tok = int(call["prompt_tokens"])
-                c_tok = int(call["completion_tokens"])
-
                 runnable_n += 1
                 total_runnable_all += 1
-                tpl_runnable[q["template"]] += 1
-                total_tokens_all += p_tok + c_tok
-                if ok:
+                tpl_runnable[rec["template"]] += 1
+                total_tokens_all += int(rec["prompt_tokens"]) + int(rec["completion_tokens"])
+                if rec["correct"]:
                     correct_n += 1
                     total_correct_all += 1
-                    tpl_correct[q["template"]] += 1
-                if q["template"] == "T7" and tol1_ok:
+                    tpl_correct[rec["template"]] += 1
+                if rec["template"] == "T7" and rec.get("tol1_correct"):
                     t7_tol1_correct += 1
-
-                rec: dict[str, Any] = {
-                    "repeat": rep,
-                    "id": q["id"],
-                    "template": q["template"],
-                    "streams": q["streams"],
-                    "prompt": prompt,
-                    "reply": call["reply"],
-                    "ground_truth": q["ground_truth"],
-                    "parsed": grade.get("parsed"),
-                    "correct": ok,
-                    "not_runnable": False,
-                    "finish_reason": call.get("finish_reason"),
-                    "error": call["error"],
-                    "prompt_tokens": p_tok,
-                    "completion_tokens": c_tok,
-                    "tool_calls": call["tool_calls"],
-                }
-                if q["template"] == "T7":
-                    rec["tol1_correct"] = tol1_ok
-                records.append(rec)
 
             if runnable_n > 0:
                 rep_overall_accs.append(100.0 * correct_n / runnable_n)
@@ -1842,6 +1935,7 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=3, help="Repeats for Conditions 2-6 (Condition 1 always runs once; default: 3).")
     parser.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature (default: 0.0).")
     parser.add_argument("--max-tokens", type=int, default=2048, help="Max completion tokens per turn, including reasoning tokens (default: 2048).")
+    parser.add_argument("--concurrency", type=int, default=8, help="Parallel worker threads per condition/repeat (default: 8).")
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N questions for a cheap smoke test.")
     parser.add_argument("--max-context-tokens", type=int, default=None, help="Override model context limit for Condition 1 not-runnable check.")
     parser.add_argument("--provider", type=str, default=None, help="Optional override: 'openai' or 'anthropic'.")
@@ -1916,6 +2010,7 @@ def main() -> None:
         temperature=args.temperature,
         max_tokens=max(64, args.max_tokens),
         context_limit=context_limit,
+        concurrency=max(1, args.concurrency),
         results_out=args.results_out,
     )
     print(report)
