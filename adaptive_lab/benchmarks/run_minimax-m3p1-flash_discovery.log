@@ -1,0 +1,164 @@
+NOTE: No LLM API key set in environment; running --dry-run only (no LLM scores reported).
+
+### Discovery Task Dry-Run Summary (31 real holdout streams, 70 NAB labelled windows)
+
+### Discovery Scoreboard Preview (Fixed Scoring: midpoint in window, max 1 hit/window, top-5 cap)
+
+| Condition | Precision@5 | Recall@5 | F1 | Truncated | Mean Input Tok / Q | Mean Output Tok / Q |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Windowed Gaussian top-5 by |z| (no-LLM baseline)** | 32.1% (44/137) | 62.9% (44/70) | 42.5% | 0 (0.0%) | 0.0 | 0.0 |
+| **2. Compact packet only** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |
+| **3. Compact packet + inspect_window** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |
+| **5. Bucketed aggregates (min/mean/max)** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |
+| **7. Bucketed aggregates + inspect_window** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |
+
+### Estimated Discovery Live Run Tokens (31 streams; repeats=1; output means from `qa_results_minimax-m3p1-flash_estimate_ok.json`)
+
+| Condition | Repeats | Remaining Calls | Est. Input Tokens | Est. Output Tokens |
+| :--- | :---: | :---: | :---: | :---: |
+| 2. Compact packet only | 1 | 31 | 22,139 | 122,958 (3,966.4/Q) |
+| 3. Compact packet + inspect_window | 1 | 31 | 22,635 (+tool round trips) | 143,747 (4,637.0/Q) |
+| 5. Bucketed aggregates (min/mean/max) | 1 | 31 | 22,538 | 146,590 (4,728.7/Q) |
+| 7. Bucketed aggregates + inspect_window | 1 | 31 | 22,941 (+tool round trips) | 152,805 (4,929.2/Q) |
+| 9. Map + exact_aggregate — tool ceiling (not a compression baseline) | 1 | 31 | 22,972 (+tool round trips) | n/a |
+| 10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | 1 | 31 | 22,573 (+tool round trips) | n/a |
+| **TOTAL** | — | — | **135,798** | **566,100** |
+
+### Conditions 9 & 10 Tool Schema (`exact_aggregate`; budget: 6 calls/question)
+
+```json
+{
+  "type": "function",
+  "function": {
+    "name": "exact_aggregate",
+    "description": "Compute an exact aggregate statistic server-side on the raw telemetry stream over an optional time range [t_start, t_end] (defaults to full stream). Returns one small JSON object.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "stream": {
+          "type": "string",
+          "description": "Stream path (required when multiple streams are provided, optional for single stream)."
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "min",
+            "max",
+            "mean",
+            "median",
+            "count",
+            "count_above",
+            "crossings_above",
+            "argmax",
+            "argmin"
+          ],
+          "description": "Aggregation operation: min, max, mean, median, count, count_above (requires threshold), crossings_above (requires threshold), argmax (returns timestamp of max), argmin (returns timestamp of min)."
+        },
+        "t_start": {
+          "type": "string",
+          "description": "Optional inclusive start date/timestamp 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."
+        },
+        "t_end": {
+          "type": "string",
+          "description": "Optional inclusive end date/timestamp 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Numeric threshold required for 'count_above' and 'crossings_above'."
+        }
+      },
+      "required": [
+        "op"
+      ]
+    }
+  }
+}
+```
+
+Discovery questions count: 31 (1 per real holdout stream; 70 labelled windows)
+Discovery scoring self-test: PASSED (region inside window => 1 hit; two regions in one window => 1 hit [P@5=0.5, R@5=1.0]; regions beyond 5 ignored [6th window hit excluded]; outside window => 0 hits; paired F1 bootstrap verified)
+Default discovery output path: `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_discovery_minimax-m3p1-flash.json`
+No LLM API key configured (or `--dry-run` requested): no LLM discovery scores reported.
+Pre-flight token estimate [DISCOVERY] for `accounts/fireworks/models/minimax-m3p1-flash` (openai, 31 streams, resume=ON, output_means=qa_results_minimax-m3p1-flash_estimate_ok.json, out=qa_discovery_minimax-m3p1-flash.json):
+  2. Compact packet only                                               | reps=1 | rem=  31            | est_in=    22,139                     | est_out=   122,958 (3,966.4/Q)
+  3. Compact packet + inspect_window                                   | reps=1 | rem=  31            | est_in=    22,635 (+tool round trips) | est_out=   143,747 (4,637.0/Q)
+  5. Bucketed aggregates (min/mean/max)                                | reps=1 | rem=  31            | est_in=    22,538                     | est_out=   146,590 (4,728.7/Q)
+  7. Bucketed aggregates + inspect_window                              | reps=1 | rem=  31            | est_in=    22,941 (+tool round trips) | est_out=   152,805 (4,929.2/Q)
+  9. Map + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem=  31            | est_in=    22,972 (+tool round trips) | est_out=       n/a
+  10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem=  31            | est_in=    22,573 (+tool round trips) | est_out=       n/a
+  TOTAL ESTIMATED TOKENS                                               | est_in=   135,798 | est_out=   566,100
+
+Proceed with live LLM API calls? [y/N]: [API ERROR (HTTP 401:invalid_api_key)] status=HTTP 401 | Incorrect API key provided: fw_AuoxQ**********************************NSJv. You can find your API key at https://platform.openai.com/account/api-keys.
+FATAL API ERROR (HTTP 401: Incorrect API key provided: fw_AuoxQ**********************************NSJv. You can find your API key at https://platform.openai.com/account/api-keys.). Stopped immediately; saved completed discovery progress to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_discovery_minimax-m3p1-flash.json`.
+Pre-flight token estimate [DISCOVERY] for `accounts/fireworks/models/minimax-m3p1-flash` (openai, 31 streams, resume=ON, output_means=qa_results_minimax-m3p1-flash_estimate_ok.json, out=qa_discovery_minimax-m3p1-flash.json):
+  2. Compact packet only                                               | reps=1 | rem=  31            | est_in=    22,139                     | est_out=   122,958 (3,966.4/Q)
+  3. Compact packet + inspect_window                                   | reps=1 | rem=  31            | est_in=    22,635 (+tool round trips) | est_out=   143,747 (4,637.0/Q)
+  5. Bucketed aggregates (min/mean/max)                                | reps=1 | rem=  31            | est_in=    22,538                     | est_out=   146,590 (4,728.7/Q)
+  7. Bucketed aggregates + inspect_window                              | reps=1 | rem=  31            | est_in=    22,941 (+tool round trips) | est_out=   152,805 (4,929.2/Q)
+  9. Map + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem=  31            | est_in=    22,972 (+tool round trips) | est_out=       n/a
+  10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem=  31            | est_in=    22,573 (+tool round trips) | est_out=       n/a
+  TOTAL ESTIMATED TOKENS                                               | est_in=   135,798 | est_out=   566,100
+
+Proceed with live LLM API calls? [y/N]: [Discovery | 2. Compact packet only] rep 1/1: 5/31 (  2.7s)
+[Discovery | 2. Compact packet only] rep 1/1: 10/31 (  4.7s)
+[Discovery | 2. Compact packet only] rep 1/1: 15/31 (  6.7s)
+[Discovery | 2. Compact packet only] rep 1/1: 20/31 (  8.0s)
+[Discovery | 2. Compact packet only] rep 1/1: 25/31 (  9.1s)
+[Discovery | 2. Compact packet only] rep 1/1: 30/31 ( 10.5s)
+[Discovery | 2. Compact packet only] rep 1/1: 31/31 ( 11.2s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 5/31 (  6.0s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 10/31 (  9.8s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 15/31 ( 12.9s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 20/31 ( 15.9s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 25/31 ( 18.2s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 30/31 ( 22.8s)
+[Discovery | 3. Compact packet + inspect_window] rep 1/1: 31/31 ( 23.1s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 5/31 (  6.2s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 10/31 ( 11.8s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 15/31 ( 17.6s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 20/31 ( 23.8s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 25/31 ( 28.2s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 30/31 ( 34.2s)
+[Discovery | 5. Bucketed aggregates (min/mean/max)] rep 1/1: 31/31 ( 82.8s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 5/31 (  9.9s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 10/31 ( 16.9s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 15/31 ( 20.6s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 20/31 ( 26.9s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 25/31 ( 33.1s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 30/31 ( 42.5s)
+[Discovery | 7. Bucketed aggregates + inspect_window] rep 1/1: 31/31 ( 54.3s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 5/31 ( 23.0s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 10/31 ( 32.7s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 15/31 ( 44.8s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 20/31 ( 52.7s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 25/31 ( 64.9s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 30/31 ( 77.8s)
+[Discovery | 9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 31/31 ( 85.9s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 5/31 (  9.9s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 10/31 ( 20.4s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 15/31 ( 26.6s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 20/31 ( 33.3s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 25/31 ( 37.1s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 30/31 ( 44.2s)
+[Discovery | 10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 31/31 ( 49.1s)
+## Discovery Benchmark Report — `accounts/fireworks/models/minimax-m3p1-flash` (openai, conditions=2,3,5,7,9,10, 31 streams, repeats=1, temp=0.0, max_out=16000)
+
+### Discovery Scoreboard (Midpoint in NAB Labelled Window, Max 1 Hit/Window, Top-5 Cap; API Errors Excluded)
+
+| Condition | Runnable | Truncated | Precision@5 | Recall@5 | F1 | Mean Input Tok / Q | Mean Output Tok / Q |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Windowed Gaussian top-5 by |z| (no-LLM baseline)** | 31/31 | 0 (0.0%) | 32.1% | 62.9% | 42.5% | 0.0 | 0.0 |
+| **2. Compact packet only** | 31/31 | 0 (0.0%) | 32.1% | 64.3% | 42.9% | 909.6 | 384.9 |
+| **3. Compact packet + inspect_window** | 31/31 | 0 (0.0%) | 31.1% | 67.1% | 42.5% | 6,022.8 | 804.0 |
+| **5. Bucketed aggregates (min/mean/max)** | 31/31 | 0 (0.0%) | 25.7% | 55.7% | 35.1% | 921.3 | 1,810.0 |
+| **7. Bucketed aggregates + inspect_window** | 31/31 | 0 (0.0%) | 29.7% | 65.7% | 40.9% | 9,036.5 | 1,887.5 |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 31/31 | 1 (3.2%) | 29.3% | 62.9% | 40.0% | 6,945.2 | 3,739.7 |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 31/31 | 0 (0.0%) | 32.7% | 71.4% | 44.8% | 5,929.6 | 1,880.5 |
+
+### Discovery Verdicts (Paired Bootstrap 95% CI on F1 Difference; 10,000 Resamples, Seed 0)
+- **Without tool (C2 vs C5):** **no significant difference** in F1 between C2 (42.9%) and C5 (35.1%) (diff +7.7 pp; 95% paired bootstrap CI [-1.2, +17.9] pp (n=31, 10,000 resamples, seed=0); truncation: C2=0.0%, C5=0.0%).
+- **With tool (C3 vs C7):** **no significant difference** in F1 between C3 (42.5%) and C7 (40.9%) (diff +1.6 pp; 95% paired bootstrap CI [-5.2, +8.9] pp (n=31, 10,000 resamples, seed=0); truncation: C3=0.0%, C7=0.0%).
+
+Discovery prompts, predicted regions, scores, and tool traces saved to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_discovery_minimax-m3p1-flash.json`.

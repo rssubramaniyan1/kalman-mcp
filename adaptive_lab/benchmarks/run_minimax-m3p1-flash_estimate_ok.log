@@ -141,3 +141,223 @@ Proceed with live LLM API calls? [y/N]: [3. Compact packet + inspect_window] rep
 - *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design) is kept in Tables A & B for reference and excluded from verdicts.
 
 Full prompts, replies, grades, and tool traces saved to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_minimax-m3p1-flash_estimate_ok.json`.
+NOTE: No LLM API key set in environment; running --dry-run only (no accuracy numbers reported).
+
+### Locked Templated Answer Key Summary (239 questions across ALL 31 REAL NAB holdout streams; prompt_variant=`estimate_ok`)
+
+| Template | Questions | Skipped | Majority-Answer Rate | Majority Label / Value | Description |
+| :--- | :---: | :---: | :---: | :--- | :--- |
+| **T1** | 46 | 16 | 6.5% (3/46) | `2015-09-17` | Extreme timing (unique highest & lowest value dates) |
+| **T2** | 69 | 1 | 2.9% (2/69) | `8.0` | Labelled event extremum (max/min per NAB window, ±5%) |
+| **T3** | 27 | 4 | 44.4% (12/27) | `within_10pct` | End state (median last 10% vs median first 20%, ±10% band) |
+| **T4*** | 31 | 0 | 25.8% (8/31) | `0.0` | Net change (signed median diff; tol=max(15%|truth|, 5% IQR)) [uninformative] |
+| **T5†** | 8 | 23 | 12.5% (1/8) | `0.086511` | Ordinary period (3rd full calendar week mean, no overlap, ±10%) [thin] |
+| **T6** | 23 | 8 | 73.9% (17/23) | `no` | Absence (longest inter-window gap middle third vs 99.9th pct, yes/no) |
+| **T7*** | 30 | 1 | 66.7% (20/30) | `more than 20` | Banded crossings above 99th pct [uninformative; dominated by 99th-pct construction] |
+| **T8†** | 5 | 5 | 20.0% (1/5) | `realAWSCloudwatch/ec2_cpu_utilization_77c1ca.csv` | Cross-stream (groups of 4 per real NAB folder: largest max/median) [thin] |
+| **TOTAL** | **239** | **58** | — | — | Locked at `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_answer_key.json` |
+
+### Table A Preview (Strict Accuracy: Truncated & Declined = Wrong; API Errors Excluded)
+
+| Condition (full 239-Q key) | T1 | T2 | T3 | T4* | T5† | T6 | T7* | T8† |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Majority guess (baseline)** | 6.5% | 2.9% | 44.4% | 25.8% | 12.5% | 73.9% | 66.7% | 20.0% |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* | *(dry-run)* |
+
+> *Notes:* `*T4` and `*T7` are uninformative (excluded from headline verdicts; still shown in Table A). `†T5` (n=8) and `†T8` (n=5) are thin templates (excluded from headline verdicts). Headline verdicts evaluate `T1, T2, T3, T6`.
+
+### Table B Header Preview
+
+| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | *(dry-run)* | — | — | — | — | — | — | — |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | *(dry-run)* | — | — | — | — | — | — | — |
+
+### Exact Token Parity Across All 31 Real Holdout Streams (`tiktoken:o200k_base`)
+
+| Condition | Mean Tokens / Stream | Mean Diff vs C2 | Max |Diff| vs C2 |
+| :--- | :---: | :---: | :---: |
+| **1. Raw CSV** | 113,436.5 | — | — |
+| **2. Compact packet only** | 557.9 | 0.0 | 0 |
+| **4. Uniformly downsampled CSV** | 557.2 | -0.7 | 10 |
+| **5. Bucketed aggregates (min/mean/max)** | 555.8 | -2.1 | 16 |
+| **6. STREAM+DRIFT + downsampled** | 555.6 | -2.3 | 8 |
+| **8. Hybrid: DRIFT+WIN+buckets (post-hoc design)** | 557.0 | -0.9 | 9 |
+
+### Estimated Live Run Tokens (239 active questions; C1 `--raw-limit=60`; C1×1, C2-8×1; context limit=131,072; output means from `qa_results_minimax-m3p1-flash_estimate_ok.json`)
+
+| Condition | Repeats | Target Qs | Runnable Qs | Remaining Calls | Est. Input Tokens | Est. Output Tokens |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 9. Map + exact_aggregate — tool ceiling (not a compression baseline) | 1 | 239 | 239 | 239 | 186,301 (+tool round trips) | n/a |
+| 10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | 1 | 239 | 239 | 239 | 183,091 (+tool round trips) | n/a |
+| **TOTAL** | — | — | — | — | **369,392** | **n/a** |
+
+### Conditions 9 & 10 Tool Schema (`exact_aggregate`; budget: 6 calls/question)
+
+```json
+{
+  "type": "function",
+  "function": {
+    "name": "exact_aggregate",
+    "description": "Compute an exact aggregate statistic server-side on the raw telemetry stream over an optional time range [t_start, t_end] (defaults to full stream). Returns one small JSON object.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "stream": {
+          "type": "string",
+          "description": "Stream path (required when multiple streams are provided, optional for single stream)."
+        },
+        "op": {
+          "type": "string",
+          "enum": [
+            "min",
+            "max",
+            "mean",
+            "median",
+            "count",
+            "count_above",
+            "crossings_above",
+            "argmax",
+            "argmin"
+          ],
+          "description": "Aggregation operation: min, max, mean, median, count, count_above (requires threshold), crossings_above (requires threshold), argmax (returns timestamp of max), argmin (returns timestamp of min)."
+        },
+        "t_start": {
+          "type": "string",
+          "description": "Optional inclusive start date/timestamp 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."
+        },
+        "t_end": {
+          "type": "string",
+          "description": "Optional inclusive end date/timestamp 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Numeric threshold required for 'count_above' and 'crossings_above'."
+        }
+      },
+      "required": [
+        "op"
+      ]
+    }
+  }
+}
+```
+
+Default live output path: `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_minimax-m3p1-flash_estimate_ok.json`
+Grader & contract self-test: PASSED (all locked GTs, decline `{"answer": null}` = wrong, C3/C7 3-call/4k-token budget, C7 time-range-only no-window_id contract, C8 hybrid parity, C9/C10 exact_aggregate 9 ops + 6-call budget + argument-error classifier, stratified `--limit`).
+No LLM API key configured (or `--dry-run` requested): no accuracy numbers reported.
+Pre-flight token estimate for `accounts/fireworks/models/minimax-m3p1-flash` (openai, variant=`estimate_ok`, 239 questions, raw_limit=60, resume=ON, output_means=qa_results_minimax-m3p1-flash_estimate_ok.json, context_limit=131,072, out=qa_results_minimax-m3p1-flash_estimate_ok.json):
+  9. Map + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem= 239            | est_in=   186,301 (+tool round trips) | est_out=       n/a
+  10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem= 239            | est_in=   183,091 (+tool round trips) | est_out=       n/a
+  TOTAL ESTIMATED TOKENS                                               | est_in=   369,392 | est_out=       n/a
+
+Proceed with live LLM API calls? [y/N]: [API ERROR (HTTP 401:invalid_api_key)] status=HTTP 401 | Incorrect API key provided: fw_AuoxQ**********************************NSJv. You can find your API key at https://platform.openai.com/account/api-keys.
+FATAL API ERROR (HTTP 401: Incorrect API key provided: fw_AuoxQ**********************************NSJv. You can find your API key at https://platform.openai.com/account/api-keys.). Stopped immediately; saved completed progress to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_minimax-m3p1-flash_estimate_ok.json`.
+Pre-flight token estimate for `accounts/fireworks/models/minimax-m3p1-flash` (openai, variant=`estimate_ok`, 239 questions, raw_limit=60, resume=ON, output_means=qa_results_minimax-m3p1-flash_estimate_ok.json, context_limit=131,072, out=qa_results_minimax-m3p1-flash_estimate_ok.json):
+  9. Map + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem= 239            | est_in=   186,301 (+tool round trips) | est_out=       n/a
+  10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem= 239            | est_in=   183,091 (+tool round trips) | est_out=       n/a
+  TOTAL ESTIMATED TOKENS                                               | est_in=   369,392 | est_out=       n/a
+
+Proceed with live LLM API calls? [y/N]: [9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 10/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=17,   7.0s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 20/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=49,  17.4s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 30/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=75,  27.5s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 40/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=101,  35.4s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 50/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=127,  47.9s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 60/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=156,  61.8s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 70/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=187,  71.2s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 80/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=213,  79.8s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 90/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=238,  93.9s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 100/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=263, 118.3s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 110/239 (strict_acc= 98.2%, trunc=2, decl=0, api_err=0, nr=0, tools=300, 134.5s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 120/239 (strict_acc= 97.5%, trunc=3, decl=0, api_err=0, nr=0, tools=321, 149.2s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 130/239 (strict_acc= 97.7%, trunc=3, decl=0, api_err=0, nr=0, tools=353, 161.2s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 140/239 (strict_acc= 97.9%, trunc=3, decl=0, api_err=0, nr=0, tools=373, 173.6s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 150/239 (strict_acc= 98.0%, trunc=3, decl=0, api_err=0, nr=0, tools=400, 188.4s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 160/239 (strict_acc= 97.5%, trunc=3, decl=0, api_err=0, nr=0, tools=441, 215.1s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 170/239 (strict_acc= 97.6%, trunc=3, decl=0, api_err=0, nr=0, tools=469, 231.3s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 180/239 (strict_acc= 96.7%, trunc=5, decl=0, api_err=0, nr=0, tools=498, 284.7s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 190/239 (strict_acc= 95.8%, trunc=6, decl=0, api_err=0, nr=0, tools=522, 304.1s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 200/239 (strict_acc= 95.5%, trunc=7, decl=0, api_err=0, nr=0, tools=549, 317.5s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 210/239 (strict_acc= 95.7%, trunc=7, decl=0, api_err=0, nr=0, tools=578, 332.5s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 220/239 (strict_acc= 95.5%, trunc=8, decl=0, api_err=0, nr=0, tools=610, 342.2s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 230/239 (strict_acc= 95.7%, trunc=8, decl=0, api_err=0, nr=0, tools=630, 351.8s)
+[9. Map + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 239/239 (strict_acc= 94.6%, trunc=11, decl=0, api_err=0, nr=0, tools=684, 451.6s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 10/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=19,   6.8s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 20/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=47,  11.2s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 30/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=73,  17.7s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 40/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=99,  22.8s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 50/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=120,  29.7s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 60/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=159,  37.3s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 70/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=184,  42.0s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 80/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=206,  48.1s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 90/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=236,  57.5s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 100/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=265,  65.2s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 110/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=293,  75.9s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 120/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=326,  84.1s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 130/239 (strict_acc= 99.2%, trunc=0, decl=0, api_err=0, nr=0, tools=352,  94.6s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 140/239 (strict_acc= 99.3%, trunc=0, decl=0, api_err=0, nr=0, tools=384, 102.2s)
+[API ERROR (HTTP 400:invalid_request)] status=HTTP 400 | Invalid request. Check the request parameters.
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 150/239 (strict_acc= 99.3%, trunc=0, decl=0, api_err=1, nr=0, tools=407, 108.4s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 160/239 (strict_acc= 99.4%, trunc=0, decl=0, api_err=1, nr=0, tools=431, 118.6s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 170/239 (strict_acc= 98.8%, trunc=0, decl=0, api_err=1, nr=0, tools=458, 146.4s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 180/239 (strict_acc= 98.9%, trunc=0, decl=0, api_err=1, nr=0, tools=483, 175.0s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 190/239 (strict_acc= 98.9%, trunc=0, decl=0, api_err=1, nr=0, tools=514, 187.2s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 200/239 (strict_acc= 98.5%, trunc=1, decl=0, api_err=1, nr=0, tools=546, 197.3s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 210/239 (strict_acc= 98.1%, trunc=1, decl=0, api_err=1, nr=0, tools=578, 206.8s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 220/239 (strict_acc= 98.2%, trunc=1, decl=0, api_err=1, nr=0, tools=599, 217.3s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 230/239 (strict_acc= 98.3%, trunc=1, decl=0, api_err=1, nr=0, tools=629, 223.6s)
+[10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: 239/239 (strict_acc= 97.5%, trunc=2, decl=0, api_err=1, nr=0, tools=689, 254.8s)
+## QA Benchmark Report — `accounts/fireworks/models/minimax-m3p1-flash` (openai, variant=`estimate_ok`, conditions=2,3,5,7,9,10, 239 questions, C1×1 / C2-8×1, temp=0.0, max_out=16000)
+
+### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong; API Errors Excluded) by Condition × Template
+
+| Condition (full 239-Q key) | T1 | T2 | T3 | T4* | T5† | T6 | T7* | T8† |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Majority guess (baseline)** | 6.5% | 2.9% | 44.4% | 25.8% | 12.5% | 73.9% | 66.7% | 20.0% |
+| **2. Compact packet only** | 65.2% | 71.0% | 63.0% | 19.4% | 50.0% | 82.6% | 46.7% | 80.0% |
+| **3. Compact packet + inspect_window** | 95.7% | 100.0% | 70.4% | 29.0% | 100.0% | 100.0% | 46.7% | 80.0% |
+| **5. Bucketed aggregates (min/mean/max)** | 39.1% | 81.2% | 70.4% | 22.6% | 87.5% | 87.0% | 30.0% | 80.0% |
+| **7. Bucketed aggregates + inspect_window** | 100.0% | 100.0% | 66.7% | 19.4% | 87.5% | 100.0% | 63.3% | 80.0% |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 100.0% | 100.0% | 92.6% | 64.5% | 100.0% | 100.0% | 100.0% | 100.0% |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 100.0% | 100.0% | 96.3% | 83.3% | 100.0% | 100.0% | 100.0% | 100.0% |
+
+> *Notes:* `*T4` and `*T7` are uninformative (excluded from headline verdicts; still shown in Table A). `†T5` (n=8) and `†T8` (n=5) are thin templates (excluded from headline verdicts). Headline verdicts evaluate `T1, T2, T3, T6`.
+
+### Table B: Strict Accuracy, Truncation, Declines & Token Efficiency
+
+| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **2. Compact packet only** | 239/239 | 25 (10.5%) | 0 (0.0%) | 59.8% | 949.0 | 3,966.4 | 4,915.5 | 8,215.3 |
+| **3. Compact packet + inspect_window** | 239/239 | 33 (13.8%) | 0 (0.0%) | 79.5% | 9,966.2 | 4,637.0 | 14,603.1 | 18,369.2 |
+| **5. Bucketed aggregates (min/mean/max)** | 239/239 | 44 (18.4%) | 0 (0.0%) | 58.6% | 961.3 | 4,728.7 | 5,690.0 | 9,713.6 |
+| **7. Bucketed aggregates + inspect_window** | 239/239 | 34 (14.2%) | 0 (0.0%) | 80.3% | 9,240.9 | 4,929.2 | 14,170.0 | 17,638.8 |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 239/239 | 11 (4.6%) | 0 (0.0%) | 94.6% | 6,198.3 | 2,304.1 | 8,502.5 | 8,991.5 |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 238/239 (1 api err excl.) | 2 (0.8%) | 0 (0.0%) | 97.5% | 4,968.2 | 1,179.8 | 6,148.0 | 6,307.0 |
+
+### Table C: Tool Usage & Strict Accuracy Split
+
+| Condition | Called Tool | Strict Acc WITH Call | Strict Acc WITHOUT Call |
+| :--- | :---: | :---: | :---: |
+| **3. Compact packet + inspect_window** | 239/239 (100.0%) | 79.5% | n/a |
+| **7. Bucketed aggregates + inspect_window** | 239/239 (100.0%) | 80.3% | n/a |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 238/239 (99.6%) | 95.0% | 0.0% |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 238/238 (100.0%) | 97.5% | n/a |
+
+### Argument Errors (Conditions 9 & 10: `exact_aggregate`)
+
+| Condition | Total Wrong | Argument Errors (wrong range/op/threshold) | Other Wrong | By Reason (range / op / threshold) |
+| :--- | :---: | :---: | :---: | :---: |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 13 | 10 | 3 | 6 / 4 / 0 |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 6 | 5 | 1 | 2 / 3 / 0 |
+
+> **TRUNCATION CAVEAT:** Conditions exceeding 10% truncation: 2. Compact packet only: 10.5%, 3. Compact packet + inspect_window: 13.8%, 5. Bucketed aggregates (min/mean/max): 18.4%, 7. Bucketed aggregates + inspect_window: 14.2%. Verdicts are still reported on strict accuracy with truncation rates shown beside each comparison.
+
+### Plain Verdicts (Strict Headline Accuracy on `T1, T2, T3, T6`; Excludes Uninformative T4/T7 & Thin T5/T8)
+- **With tool (C3 vs C7):** **no significant difference** between C3 (Compact packet + `inspect_window` = 93.9%) and C7 (Bucketed aggregates + `inspect_window`, time-range only = 94.5%) (diff -0.6 pp; 95% paired bootstrap CI [-4.8, +3.6] pp (n=165, 10,000 resamples, seed=0); McNemar n10=6/n01=7, chi2=0.00, p=1.0000; caveat: >10% truncation: C3=13.8%, C7=14.2%; C3 ahead on: ['T3']; C7 ahead on: ['T1']).
+- **Without tool (C2 vs C5):** **no significant difference** between C2 (Compact packet = 69.7%) and C5 (Bucketed aggregates = 68.5%) (diff +1.2 pp; 95% paired bootstrap CI [-6.7, +9.1] pp (n=165, 10,000 resamples, seed=0); McNemar n10=22/n01=20, chi2=0.02, p=0.8776; caveat: >10% truncation: C2=10.5%, C5=18.4%; C2 ahead on: ['T1']; C5 ahead on: ['T2', 'T3', 'T6']).
+- **Packet vs C6 (C2 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- **Packet+tool vs C6 (C3 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design) and C9/C10 (tool ceiling; not compression baselines) are kept in Tables A & B for reference and excluded from verdicts.
+
+Full prompts, replies, grades, and tool traces saved to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_minimax-m3p1-flash_estimate_ok.json`.
