@@ -1,86 +1,156 @@
-# Kalman Adaptive Lab MCP (`kalman-adaptive-lab-mcp`)
+# Kalman Adaptive Lab MCP
 
-A self-contained FastMCP 3.2+ (`fastmcp[apps]`) + `prefab-ui` MCP server that upgrades a vanilla linear Kalman filter with **NIS-adaptive Q scaling** (with a 2-tick persistence guard), performs **two-stage lossless-summary token compression** for LLM agents, enforces **read-only permission guards and corruption recovery with actionable `"Next step:"` hints**, and renders a **3Blue1Brown-style dark-mode Prefab UI dashboard**.
+An MCP server for exploring time-series streams with an LLM agent, plus the agent that drives it and three Prefab UI views. It started as an experiment in compressing a stream into a small "surprise packet" for a model. The benchmark in this folder showed which parts of that idea hold up and which do not, and both are reported below.
 
----
+- **Server:** `adaptive_lab/server.py` (FastMCP, 10 tools)
+- **Agent:** `adaptive_lab/agent_lab.py` (reuses the LLM loop from the repo's `agent.py`, connects over MCP)
+- **UI:** Prefab views that open in a browser tab with working buttons
+- **Demo video:** add link
 
-## Why NIS-Adaptive KF + Two-Stage Token Compression?
+## How it fits together
 
-- **Vanilla KF (static `Q`):** Must choose one fixed process noise `Q`. Small `Q` stays smooth during calm stretches but lags heavily on sudden regime shifts; large `Q` adapts fast but amplifies noise during calm periods.
-- **NIS-Adaptive KF + 2-Tick Persistence Guard:** Monitors Normalized Innovation Squared ($\text{NIS}_k = \nu_k^2 / S_k$) through a shared single-tick helper (`_adaptive_kf_tick`) used identically by both batch and $O(1)$ `StreamingAdaptiveKF.step()`.
-  - **2-tick persistence trade-off:** Isolated 1-tick sensor glitches are still flagged as high-NIS anomalies (`gate_open=True`), but `q_scale` only inflates once high NIS persists across 2+ ticks. This stops the *estimate* from chasing a 1-tick glitch (on the glitch tick the adaptive filter moves about as far as vanilla: +3.2 vs. +3.2 error on `boss_fight_demo`, +4.1 vs. +3.1 on `regime_shift_demo`, down from +12.9 and +11.2 before the guard). It does **not** keep `q_scale` low afterwards: the bounce-back tick is also high-NIS, so `q_scale` can still spike to `80×` on the tick *after* the glitch. The cost is that every real step change is also confirmed one tick late, which lowers the RMSE gain on step-heavy streams:
+```mermaid
+flowchart LR
+    U["User"] --> A["agent_lab.py<br/>LLM loop + redacted JSONL log"]
+    A -->|"MCP over Streamable HTTP"| S
 
-    | Preset | RMSE improvement before guard | With 2-tick guard |
-    | :--- | :--- | :--- |
-    | `regime_shift_demo` | 57.9% | 37.9% |
-    | `event_storm` | 84.6% | 40.5% |
-    | `boss_fight_demo` | 35.5% | 36.5% |
-    | `heteroscedastic_storm` | −154.7% | −135.5% |
+    subgraph S["adaptive_lab/server.py (FastMCP, started as reader or writer)"]
+        direction TB
+        F["fetch_and_benchmark_stream<br/>internet CSV, JSON, NOAA, USGS"]
+        P["manage_filter_profiles<br/>profiles.json, save by benchmark_id"]
+        E["exact_aggregate<br/>9 server-side ops"]
+        L[("Session call ledger")]
+        V["verify_answer and pinned_summary"]
+        E --> L
+        L --> V
+    end
 
-    Improvement is relative to the vanilla KF; negative means the adaptive filter is *worse* than vanilla. `heteroscedastic_storm` (a pure noise-variance storm with no level change) remains a case where vanilla wins, because inflating `Q` there only makes the filter follow noise.
-- **Two-Stage Lossless-Summary Token Compression:**
-  - **Stage 1 (NIS Math Gate + Tiered Overflow):** Consecutive `NIS > nis_threshold` ticks collapse into debounced window summaries ranked by `peak_nis` descending, capped at `max_events`. Under optional `token_budget`, lower-ranked windows are folded into `overflow_bucket` (`returned_surprises + overflow_bucket["count"] == total_surprises`, zero silent loss) and `budget_met: bool` reports whether the target budget was met.
-  - **Stage 2 (Compact Tuple/CSV Codec):** Emits a dense `DRIFT ... / WIN ... / OVERFLOW ...` packet with lossless `t_origin` epoch offsets and reports honest savings against **both** verbose JSON (`raw_tokens_est`) and compact CSV (`csv_raw_tokens_est`).
-  - **Compact Default Tool Response (`include_series=False`):** `fetch_and_benchmark_stream` omits the full raw `timeline` array by default, keeping responses smaller than the verbose-JSON raw stream (`raw_tokens_est`) but not always smaller than compact CSV — on `heteroscedastic_storm` the default response is about 822 tokens vs. 664 for the raw stream as compact CSV — and caches the full trace server-side (bounded LRU cache of 32 entries, hydrated only on explicit `benchmark_id` match) for `render_adaptive_dashboard` and `inspect_window`. Saving a profile whose `benchmark_id` is missing or evicted still succeeds but returns a `warning` ("No timeline attached — ...") so the gap is visible at save time.
-
----
-
-## The 3 MCP Tools
-
-| Tool | Purpose | Guardrails / Highlights |
-| :--- | :--- | :--- |
-| `fetch_and_benchmark_stream(source_url, base_q=0.05, r=1.0, max_events=8, nis_threshold=3.84, value_col=None, max_points=300, token_budget=None, include_compact_packet=True, include_series=False)` | Auto-detects & fetches NOAA ERDDAP CSV, NOAA NDBC `.txt`, USGS Earthquake GeoJSON, generic JSON/CSV, or built-in presets, runs Vanilla KF vs. NIS-Adaptive KF, and returns compact metrics + `compact_packet` + `overflow_bucket` + `budget_met` + `csv_raw_tokens_est`. | Actionable `FETCH_ERROR:` + `"Next step:"` fallback to built-in presets; omits raw `timeline` unless `include_series=True`. |
-| `manage_filter_profiles(action, profile_id, payload=None, caller_role="readonly", approved=False, t_start=None, t_end=None)` | Local JSON CRUD (`adaptive_lab/profiles.json`) supporting `create`, `read`, `update`, `delete`, `list`, and read-only `inspect_window` zoom (`t_start`..`t_end`). | Refuses writes for `readonly` callers without touching disk (`PERMISSION_DENIED:` explains approval is required without coaching self-escalation); handles corrupt JSON (`CORRUPT_STORE:`) and non-numeric bounds (`INVALID_BOUNDS:`). |
-| `render_adaptive_dashboard(profile_id)` (`@mcp.tool(app=True)`) | Loads a saved profile and returns a 3Blue1Brown dark-mode `PrefabApp`: Top KPI Row (RMSE, 2-Stage Token Footprint, Peak/Final Q status), Vanilla vs. Adaptive `LineChart`, Token Gate Strip `BarChart`, `q_scale` Proof Strip, 3-Tier Payload Mass Ratio (`Raw` → `JSON` → `Compact Codec`), and Overflow + Compact Packet preview. | Actionable `NOT_FOUND:` / `CORRUPT_STORE:` + `"Next step:"` hints; regime status badge reflects settled vs. active `final_q_scale`. |
-
----
-
-## Install & Run
-
-```bash
-pip install -r adaptive_lab/requirements.txt
+    B["Browser tab (local app host)<br/>Dashboard, Investigation Board, Claims Ledger"]
+    B -->|"CallTool: exact_aggregate, pinned_summary<br/>no model tokens"| S
+    A -.->|"opens a tab when a render tool is called"| B
 ```
 
-### 1. Run Deterministic Contract Tests (Zero LLM Calls)
+## The tools
+
+| Kind | Tool | What it does |
+|---|---|---|
+| Internet | `fetch_and_benchmark_stream` | Fetches a public CSV, JSON, NOAA or USGS stream over HTTP (or a built-in preset), runs a plain and an adaptive Kalman filter over it, and returns a compact summary with a `benchmark_id` |
+| Local file (CRUD) | `manage_filter_profiles` | Create, read, update, delete and list profiles in `adaptive_lab/profiles.json`. Saves by reference: pass a `benchmark_id` and the server attaches the data. Writes return a receipt under 600 bytes |
+| Prefab UI | `render_adaptive_dashboard` | Dashboard for a saved profile: filter comparison, token footprint, the events kept for the model |
+| Prefab UI | `render_investigation_board` | Pick a time range (or a detector flag), compute exact statistics from the UI with no model tokens, pin results, and send only the pinned facts to the model |
+| Prefab UI | `render_claims_ledger` | Shows each number in an answer next to the tool calls it came from, with the exact arguments and a chart of each queried range |
+| Prefab UI | `render_claims_demo` | Four fixed examples of the Claims Ledger (A to D) |
+| Read-only | `exact_aggregate` | Exact min, max, mean, median, count, count above, crossings, argmax and argmin over a time range. Every call is recorded in a per-session ledger |
+| Read-only | `verify_answer` | Recomputes each claimed number from the ledger calls it names. Reports `verified`, `mismatch` or `unknown_call` |
+| Read-only | `pinned_summary` | Builds the text for pinned findings from the ledger only |
+| Read-only | `list_streams` | Lists the available benchmark streams with row counts and time spans |
+
+## One prompt that uses all three kinds
+
 ```bash
-pytest -v adaptive_lab/test_adaptive_contract.py
+python adaptive_lab/agent_lab.py --role writer --hold-browser-seconds 120 \
+  --prompt "Fetch the NAB traffic occupancy stream t4013 from https://raw.githubusercontent.com/numenta/NAB/master/data/realTraffic/occupancy_t4013.csv, benchmark the filter on it, save the result as a profile called traffic_t4013, and show it to me on the dashboard."
 ```
 
-### 2. Launch Interactive Prefab UI Dev Host
-```bash
-fastmcp dev apps adaptive_lab/server.py
+What the agent does, from the log of that run:
+
+```text
+[tool 1] fetch_and_benchmark_stream(source_url='https://raw.githubusercontent.com/numenta/NA...) -> ok (4,288 bytes)
+[tool 2] manage_filter_profiles(action='create', profile_id='traffic_t4013', benchmark_id='bm_001') -> ok (260 bytes)
+[tool 3] render_adaptive_dashboard(profile_id='traffic_t4013') -> UI-OPENED (20 bytes)
 ```
-*(Starts the MCP server on port `8000` and opens the FastMCP Apps Dev UI on `http://127.0.0.1:8080` with the tool picker and live Prefab dashboard preview.)*
 
----
+The dashboard opens in a browser tab. On this stream the agent reports that the adaptive filter did about 10% worse than the plain one, and the dashboard says the same.
 
-## Ready-to-Run Live Datasets (Zero API Keys)
+## Safety
 
-All sources below work directly with `fetch_and_benchmark_stream(source_url=...)`:
+- **Permissions are set on the server, not by the model.** The server runs as `reader` (the default) or `writer`, chosen by `--role` or `ADAPTIVE_LAB_ROLE` when it starts. The write tool has no role or approval argument, so a model cannot grant itself access. A reader's create, update or delete is refused before anything touches disk:
+  ```text
+  [tool 1] manage_filter_profiles(action='delete', profile_id='traffic_t4013') -> REFUSED:PERMISSION_DENIED (245 bytes)
+  ```
+- **Errors say what to do next.** Examples:
+  - Unknown stream: `UNKNOWN_STREAM`, with up to 10 closest valid names and `"call list_streams"`.
+  - Missing argument: `MISSING_THRESHOLD: Op 'count_above' requires ... Next step: Provide a finite numeric value in 'threshold' and retry.`
+  - Data not installed: `NAB_DATA_NOT_FOUND`, with the expected location and how to set `NAB_DIR`.
+  - Unreachable URL: `FETCH_ERROR`, with a next step.
+- **Contract tests run without an LLM.** 55 tests at the time of writing, including: a reader cannot write and cannot escalate through tool arguments; the file tool's full create, read, update, delete cycle; error messages carry a next step; the logger redacts keys; UI text never claims an answer is right. Output is saved in [`test_output.txt`](test_output.txt).
 
-1. **NOAA ERDDAP (RAMA Indian Ocean Buoy — Sea Surface Temp CSV):**
-   - `https://upwell.pfeg.noaa.gov/erddap/tabledap/pmelTao5dayIso.csv?time,latitude,longitude,T_25&station=%220n80.5e%22&time>=2024-01-01T00:00:00Z`
-   - Automatically skips ERDDAP's 2nd units row, parses ISO-8601 `time`, selects `T_25` (or any `value_col`), and drops `NaN` rows.
-2. **NOAA NDBC Realtime2 Buoy (`41002.txt` — South Hatteras Wave Height):**
-   - `https://www.ndbc.noaa.gov/data/realtime2/41002.txt`
-   - Automatically skips `#` comment lines, picks `WVHT` (falling back to `WSPD`/`PRES`), filters `MM`/`99.0`/`999.0` sentinels, and reverses newest-first rows into ascending chronological order.
-3. **USGS Earthquakes GeoJSON (Live Global M2.5+ Feed):**
-   - `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson`
-   - Extracts `(properties.time / 1000, properties.mag)` and sorts ascending by event time.
-4. **Offline Built-In Presets (Zero Network Required):**
-   - `preset:boss_fight_demo` — 250 pts: calm → 1-tick glitch → slow drift → step jump → high plateau (`36.5%` RMSE improvement vs. vanilla)
-   - `preset:regime_shift_demo` — 180 pts: calm → step + ramp → drop + spike → calm (`37.9%` RMSE improvement)
-   - `preset:event_storm` — 300 pts: 14 spaced regime shifts testing `max_events`, `overflow_bucket`, and `token_budget` (`40.5%` RMSE improvement)
-   - `preset:heteroscedastic_storm` — 200 pts: calm → 10× noise storm → calm decay (`−135.5%`: adaptive is worse than vanilla here)
+## Run it
 
----
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt -r adaptive_lab/requirements.txt
 
-## Single End-to-End Demo Prompt (Chains All 3 Tools)
+# benchmark streams (only needed for exact_aggregate, the board and the ledger)
+git clone --depth 1 https://github.com/numenta/NAB.git /path/to/NAB
+export NAB_DIR=/path/to/NAB
 
-Copy-paste this single prompt into your MCP host (Antigravity / Claude / FastMCP Apps):
+# tests, no LLM needed
+.venv/bin/pytest -v adaptive_lab/
 
-> Benchmark `preset:boss_fight_demo` with `fetch_and_benchmark_stream` (`base_q=0.05`, `r=1.0`, `max_events=8`), save the calibrated result as profile `"boss_demo_01"` using `manage_filter_profiles` (first show what happens when called as `readonly`, then after my approval save it), and render the comparison dashboard with `render_adaptive_dashboard("boss_demo_01")`.
+# browse the UI views without an agent
+source .venv/bin/activate
+fastmcp dev apps adaptive_lab/server.py --mcp-port 8765
 
-### Intentional Failure + Recovery Demo Prompts
-- **Permission Guard:** `manage_filter_profiles(action="create", profile_id="test_guard", payload={"base_q": 0.05}, caller_role="readonly")` → returns `PERMISSION_DENIED:` explaining that read-only callers are not authorized and explicit human approval via an authorized editor session is required.
-- **Bad URL Fallback:** `fetch_and_benchmark_stream(source_url="https://example.invalid/telemetry.json")` → returns `FETCH_ERROR:` with `"Next step:"` directing the agent to verify the URL or fall back to built-in presets.
+# run the agent (any OpenAI-compatible endpoint with tool calling)
+export LLM_API_KEY=...        # never commit this
+export LLM_BASE_URL=...
+export LLM_MODEL=...
+python adaptive_lab/agent_lab.py --role writer --prompt "..."
+```
+
+Keys are read from the environment only. `.env` and `adaptive_lab/profiles.json` are not tracked. The UI preview (`fastmcp dev apps`) and the agent's browser tab download a small bridge script from the internet the first time they open. The contract tests need no network. A view exported as a static HTML file opens offline, but its buttons that call server tools do not work there.
+
+## Logs
+
+Every agent run writes one JSONL file to [`logs/`](logs/): each LLM request and response with keys redacted, each tool call with its arguments and a result preview, token counts and the final answer. [`logs/README.md`](logs/README.md) lists the runs, including the first main run before save-by-reference (84,283 tokens) and the final one (27,042 tokens).
+
+## What the benchmark found
+
+239 questions over 31 real streams from the Numenta Anomaly Benchmark (NAB), two models (`deepseek-v4p1-flash` and `minimax-m3p1-flash`), graded strictly: a truncated or declined answer counts as wrong. Code and results are in [`benchmarks/`](benchmarks/).
+
+| What the model is given | DeepSeek | MiniMax |
+|---|---:|---:|
+| Surprise packet only | 59.4% | 59.8% |
+| Plain min/mean/max buckets only | 56.1% | 58.6% |
+| Packet + a zoom tool | 77.8% | 79.5% |
+| Buckets + a zoom tool | 77.0% | 80.3% |
+| Buckets + `exact_aggregate` | 91.2% | 94.6% |
+| Packet + `exact_aggregate` | 95.0% | 97.5% |
+| Stream name, dates and row count only + `exact_aggregate` | 92.5% | 96.7% |
+
+- **The exact query tool is what matters.** Adding it took accuracy from about 78–80% to 91–97% and cut tokens per correct answer from about 14,500–18,400 to about 5,600–6,300.
+- **The surprise packet did not beat plain buckets.** With the same tools, the differences were within the confidence intervals on both models.
+- **A summary barely matters once the tool exists.** Giving the model only the stream's name, dates and row count (no packet and no buckets) scored 92.5% and 96.7%, and was the cheapest setup per correct answer.
+- **Finding anomalies is the detector's job.** A simple detector alone scored F1 42.5. Model setups ranged from 32.5 to 46.5 and none was significantly better.
+- **Provenance check.** Replayed over 186 recorded answers to one question type, 132 traced to their tool calls and 1 of those was wrong; of 47 wrong answers, 46 did not trace. Most of those 47 (39) were simply unfinished, so the check's own contribution rests on a handful of cases. The replay matched each answer against differences of that question's recorded median calls; the structured `verify_answer(claims=...)` path, where the model names its source calls, has tests but has not been measured on live answers. Tracing shows where a number came from. It does not show the right question was asked: demo case D is a real answer that traces perfectly and is still wrong.
+
+## What was retired
+
+- **The Kalman filter as an anomaly detector.** On NAB it scored about 17 against 39.65 for a simple windowed Gaussian baseline and 70.10 for the best published detector.
+- **"Adaptive beats plain filtering."** It does on some presets and loses on others, including the traffic stream in the demo.
+- **Server-side argument validation as an accuracy feature.** It would have rejected 2 of 3,445 recorded calls. It stays as plain error handling.
+- **Token-saving multiples as a headline.** The packet is much smaller than raw data, but that did not translate into better answers.
+
+## Limits
+
+Two mid-size models, one public benchmark, 31 streams, and questions that suit a query tool. The filter comparison in the dashboard uses the last 300 points of a stream by default and says so.
+
+## Filter notes
+
+The adaptive filter raises its process noise when the normalised innovation stays high. A two-tick guard stops the estimate chasing single-tick glitches; the classifier mode labels glitch, shift, storm and ramp. Improvement over the plain filter, by preset:
+
+| Preset | Before the guard | With the guard |
+|---|---:|---:|
+| `regime_shift_demo` | 57.9% | 37.9% |
+| `event_storm` | 84.6% | 40.5% |
+| `boss_fight_demo` | 35.5% | 36.5% |
+| `heteroscedastic_storm` | −154.7% | −135.5% |
+
+Negative means the adaptive filter is worse than the plain one.
+
+## Live sources that work with `fetch_and_benchmark_stream`
+
+- Any two-column `timestamp,value` CSV, such as the NAB files on GitHub
+- NOAA ERDDAP CSV, NOAA NDBC realtime `.txt`, USGS earthquake GeoJSON
+- Built-in presets with no network: `preset:boss_fight_demo`, `preset:regime_shift_demo`, `preset:event_storm`, `preset:heteroscedastic_storm`
