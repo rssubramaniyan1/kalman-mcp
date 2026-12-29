@@ -127,7 +127,7 @@ Every agent run writes one JSONL file to [`logs/`](logs/): each LLM request and 
 
 ## What was retired
 
-- **The Kalman filter as an anomaly detector.** On NAB it scored about 17 against 39.65 for a simple windowed Gaussian baseline and 70.10 for the best published detector.
+- **The Kalman filter as an anomaly detector.** On the full 58-stream NAB benchmark it scored about 17, against 39.65 for a simple windowed Gaussian baseline and 70.10 for HTM, Numenta's own detector (NAB's results file lists a higher top score, 74.85 for ARTime).
 - **"Adaptive beats plain filtering."** It does on some presets and loses on others, including the traffic stream in the demo.
 - **Server-side argument validation as an accuracy feature.** It would have rejected 2 of 3,445 recorded calls. It stays as plain error handling.
 - **Token-saving multiples as a headline.** The packet is much smaller than raw data, but that did not translate into better answers.
