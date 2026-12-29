@@ -107,7 +107,7 @@ Every agent run writes one JSONL file to [`logs/`](logs/): each LLM request and 
 
 ## What the benchmark found
 
-239 questions over 31 real streams from the Numenta Anomaly Benchmark (NAB), two models (`deepseek-v4p1-flash` and `minimax-m3p1-flash`), graded strictly: a truncated or declined answer counts as wrong. Code and results are in [`benchmarks/`](benchmarks/).
+239 questions over 31 real streams from the Numenta Anomaly Benchmark (NAB), two models (`deepseek-v4p1-flash` and `minimax-m3p1-flash`), graded strictly: a truncated or declined answer counts as wrong. The "surprise packet" in these runs was built with a windowed Gaussian detector, not the Kalman filter, because the Kalman detector had already lost on NAB (see below). Code and results are in [`benchmarks/`](benchmarks/).
 
 | What the model is given | DeepSeek | MiniMax |
 |---|---:|---:|
