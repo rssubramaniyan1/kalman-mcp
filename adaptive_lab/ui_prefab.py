@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from datetime import datetime
 from typing import Any
 
@@ -625,18 +626,7 @@ def _resolve_stream_for_ledger(
     """Resolve a NAB stream (via `bench_nab`) or built-in preset without hardcoding paths."""
     clean_stream = str(stream or "").strip()
     if not clean_stream:
-        nab_root = bench_nab.resolve_nab_dir()
-        return None, None, None, {
-            "error": "NAB_DATA_NOT_FOUND",
-            "stream": clean_stream,
-            "expected_location": str(nab_root / "data"),
-            "env_var": bench_nab.NAB_DIR_ENV_VAR,
-            "how_to_set": (
-                f"Pass a valid NAB stream path (e.g. 'realTraffic/occupancy_t4013.csv') and set "
-                f"{bench_nab.NAB_DIR_ENV_VAR} to your local numenta/NAB checkout (default: {nab_root})."
-            ),
-            "message": "Empty stream name supplied to render_claims_ledger.",
-        }
+        return None, None, None, bench_nab.build_missing_nab_error("")
 
     if clean_stream.startswith("preset:"):
         try:
@@ -719,9 +709,9 @@ def _get_default_ledger() -> CallLedger:
 
 
 def render_claims_ledger(
-    stream: str,
-    answer_text: str,
-    claims: list[dict[str, Any]],
+    stream: str = bench_nab.DEFAULT_NAB_STREAM,
+    answer_text: str = "",
+    claims: list[dict[str, Any]] | None = None,
     session_id: str | None = None,
     *,
     ledger: CallLedger | None = None,
@@ -752,7 +742,7 @@ def render_claims_ledger(
     sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
     verification = verify_answer_against_ledger(
         active_ledger,
-        claims,
+        list(claims or []),
         answer_text=answer_text,
         session_id=sid,
     )
@@ -1053,7 +1043,7 @@ def render_claims_ledger(
 
 
 def render_investigation_board(
-    stream: str,
+    stream: str = bench_nab.DEFAULT_NAB_STREAM,
     session_id: str | None = None,
     *,
     ledger: CallLedger | None = None,
@@ -1062,6 +1052,8 @@ def render_investigation_board(
 
     - Reuses `bench_nab.load_nab_stream` (no hardcoded paths) and `bench_qa.build_windowed_gaussian_packet`
       for left-rail candidate detector flags.
+    - When `session_id` is omitted or blank, generates a short readable id (`board-<6 hex>`)
+      and displays it in the header.
     - Calls READ-ONLY server tools only (`exact_aggregate`, `pinned_summary`), explicitly passing
       the board's `session_id` so every UI-triggered query is logged in that session's ledger.
     - Never fakes chart brushing or range highlighting.
@@ -1070,7 +1062,8 @@ def render_investigation_board(
     if err is not None or resolved_stream is None or timestamps is None or values is None:
         return err or bench_nab.build_missing_nab_error(stream)
 
-    sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
+    cleaned_sid = (session_id or "").strip()
+    sid = cleaned_sid if cleaned_sid else f"board-{secrets.token_hex(3)}"
     row_count = len(values)
     t_first = _format_ts_label(timestamps[0])
     t_last = _format_ts_label(timestamps[-1])

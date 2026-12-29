@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import json
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastmcp.cli.apps_dev import _model_from_schema
 from fastmcp.exceptions import ToolError
 from prefab_ui.app import PrefabApp
+from prefab_ui.components.form import Form
 
 try:
     from . import demo_claims, provenance, server, ui_prefab
@@ -387,4 +394,147 @@ def test_investigation_board_renders_with_calltool_sendmessage_detector_flags_an
     wire_str = str(wire)
     for op_name in ("min", "max", "mean", "median", "count", "count_above", "crossings_above", "argmax", "argmin"):
         assert f"'value': '{op_name}'" in wire_str
+
+
+def test_ui_tool_schemas_have_stream_enum_default_and_descriptions_when_nab_available() -> None:
+    """When NAB is available at server start, both UI tools expose `stream` as an enum dropdown with default + descriptions."""
+    _require_nab_available()
+    expected_streams = list(bench_nab.list_nab_stream_names())
+    assert len(expected_streams) > 0
+
+    tools = asyncio.run(server.mcp.list_tools())
+    by_name = {t.name: t for t in tools}
+
+    for tool_name, expected_sid_desc in (
+        (
+            "render_investigation_board",
+            "Optional. Label for this board's call log. Leave blank to start a new one.",
+        ),
+        (
+            "render_claims_ledger",
+            "Optional. The session whose recorded calls the claims refer to. Leave blank for the default session.",
+        ),
+    ):
+        schema = by_name[tool_name].parameters
+        stream_prop = schema["properties"]["stream"]
+        assert stream_prop.get("enum") == expected_streams
+        assert stream_prop.get("default") == bench_nab.DEFAULT_NAB_STREAM
+        assert stream_prop.get("description")
+
+        sid_prop = schema["properties"]["session_id"]
+        assert sid_prop.get("description") == expected_sid_desc
+
+        # Confirm fastmcp dev apps launcher form renders `stream` as a Select dropdown
+        form_model = _model_from_schema(tool_name, schema)
+        fields = Form.from_model(form_model, fields_only=True)
+        selects = [
+            child
+            for comp in fields
+            for child in comp.to_json().get("children", [])
+            if isinstance(child, dict) and child.get("type") == "Select" and child.get("name") == "stream"
+        ]
+        assert len(selects) == 1
+        assert len(selects[0].get("children", [])) == len(expected_streams)
+
+
+def test_ui_tool_schemas_fallback_to_plain_string_when_nab_dir_empty(tmp_path: Path) -> None:
+    """When NAB_DIR is empty at server start, server starts cleanly with `stream` as plain string and returns NAB_DATA_NOT_FOUND."""
+    empty_dir = tmp_path / "empty_nab"
+    empty_dir.mkdir()
+    env = {**os.environ, bench_nab.NAB_DIR_ENV_VAR: str(empty_dir)}
+    repo_root = Path(__file__).resolve().parents[1]
+    code = (
+        "import asyncio, json\n"
+        "from adaptive_lab import server\n"
+        "tools = {t.name: t.parameters for t in asyncio.run(server.mcp.list_tools())}\n"
+        "out = {\n"
+        "  'board_stream': tools['render_investigation_board']['properties']['stream'],\n"
+        "  'ledger_stream': tools['render_claims_ledger']['properties']['stream'],\n"
+        "  'board_call': server.render_investigation_board(),\n"
+        "  'ledger_call': server.render_claims_ledger(),\n"
+        "  'list_call': server.list_streams(),\n"
+        "}\n"
+        "print(json.dumps(out))\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=repo_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    data = json.loads(proc.stdout)
+    for k in ("board_stream", "ledger_stream"):
+        assert data[k].get("type") == "string"
+        assert "enum" not in data[k]
+        assert data[k].get("default") == bench_nab.DEFAULT_NAB_STREAM
+    for k in ("board_call", "ledger_call", "list_call"):
+        assert data[k]["error"] == "NAB_DATA_NOT_FOUND"
+
+
+def test_investigation_board_generates_session_id_and_claims_ledger_keeps_default_session() -> None:
+    """Board generates a readable `board-<6hex>` id shown in header when session_id is omitted; claims ledger keeps `default`."""
+    _require_nab_available()
+    board_1 = server.render_investigation_board(stream=bench_nab.DEFAULT_NAB_STREAM, session_id=None)
+    board_2 = server.render_investigation_board(stream=bench_nab.DEFAULT_NAB_STREAM, session_id="")
+    assert isinstance(board_1, PrefabApp) and isinstance(board_2, PrefabApp)
+
+    vis_1 = _assert_word_ban_and_fixed_note(board_1)
+    vis_2 = _assert_word_ban_and_fixed_note(board_2)
+    m1 = next((re.fullmatch(r"session: (board-[0-9a-f]{6})", s) for s in vis_1 if s.startswith("session: ")), None)
+    m2 = next((re.fullmatch(r"session: (board-[0-9a-f]{6})", s) for s in vis_2 if s.startswith("session: ")), None)
+    assert m1 is not None, f"Expected generated board-xxxxxx session badge in header, got: {vis_1[:8]}"
+    assert m2 is not None, f"Expected generated board-xxxxxx session badge in header, got: {vis_2[:8]}"
+    sid1, sid2 = m1.group(1), m2.group(1)
+    assert sid1 != sid2
+
+    # Generated session_id must also be wired into CallTool -> exact_aggregate
+    actions: list[dict[str, Any]] = []
+    _collect_actions(board_1.to_json(), actions)
+    exact_calls = [a for a in actions if a.get("action") == "toolCall" and a.get("tool") == "exact_aggregate"]
+    assert exact_calls and exact_calls[0]["arguments"]["session_id"] == sid1
+
+    # Claims ledger with session_id=None MUST keep using DEFAULT_SESSION_ID ("default"), NOT generate an id
+    ledger_app = server.render_claims_ledger(
+        stream=bench_nab.DEFAULT_NAB_STREAM,
+        answer_text="",
+        claims=[],
+        session_id=None,
+    )
+    assert isinstance(ledger_app, PrefabApp)
+    vis_l = _assert_word_ban_and_fixed_note(ledger_app)
+    assert f"session: {provenance.DEFAULT_SESSION_ID}" in vis_l
+
+
+def test_list_streams_returns_expected_count_and_metadata() -> None:
+    """list_streams returns all NAB streams with row counts and time spans."""
+    _require_nab_available()
+    expected_count = len(bench_nab.list_nab_stream_names())
+    out = server.list_streams()
+    assert out["count"] == expected_count
+    assert len(out["streams"]) == expected_count
+    sample = next(s for s in out["streams"] if s["stream"] == bench_nab.DEFAULT_NAB_STREAM)
+    assert sample["rows"] == 2500
+    assert sample["t_start"] == "2015-09-01 11:30:00"
+    assert sample["t_end"] == "2015-09-17 16:24:00"
+
+
+def test_unknown_stream_error_includes_suggestions_and_list_streams_next_step() -> None:
+    """Unknown stream returns structured error with up to 10 closest valid names and 'call list_streams' next step."""
+    _require_nab_available()
+    bad = "realTraffic/occupancy_t4099.csv"
+
+    for res in (
+        server.render_investigation_board(stream=bad),
+        server.render_claims_ledger(stream=bad, answer_text="", claims=[]),
+        server.exact_aggregate(op="median", stream=bad, session_id="unknown_stream_test"),
+    ):
+        assert isinstance(res, dict)
+        assert res["error"] == "UNKNOWN_STREAM"
+        suggestions = res.get("suggestions")
+        assert isinstance(suggestions, list) and 1 <= len(suggestions) <= 10
+        assert bench_nab.DEFAULT_NAB_STREAM in suggestions
+        assert "call list_streams" in str(res.get("next_step", "")).lower()
+
 

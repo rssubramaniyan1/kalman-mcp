@@ -1,6 +1,6 @@
 """FastMCP 3.2+ (`fastmcp[apps]`) server: `kalman-adaptive-lab-mcp`.
 
-Registers 9 tools:
+Registers 10 tools:
   1. fetch_and_benchmark_stream  — Live NOAA/USGS/JSON/CSV or preset fetch + Vanilla vs. NIS-Adaptive KF + compression
   2. manage_filter_profiles      — Local JSON CRUD with read-only permission guard, inspect_window zoom & cache hydration
   3. render_adaptive_dashboard   — Prefab UI (@mcp.tool(app=True)) proving Adaptive KF vs. Vanilla KF
@@ -10,17 +10,19 @@ Registers 9 tools:
   7. render_claims_demo          — Prefab UI (@mcp.tool(app=True)) deterministic demo fixtures (Cases A, B, C, D)
   8. pinned_summary              — Read-only ledger summary builder for pinned exact_aggregate call IDs
   9. render_investigation_board  — Prefab UI (@mcp.tool(app=True)) interactive read-only stream investigation board
+ 10. list_streams                — Read-only catalog of available NAB telemetry streams (path, rows, time span)
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from prefab_ui.app import PrefabApp
+from pydantic import Field
 
 try:
     from .benchmarks import bench_nab
@@ -55,6 +57,24 @@ _BENCHMARK_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _BENCHMARK_COUNTER = 0
 # Bounded per-session call ledger (max 200 calls/session, max 50 sessions, oldest evicted)
 _CALL_LEDGER = CallLedger(max_calls_per_session=200, max_sessions=50)
+
+# Dynamic enum of available NAB stream paths built at server start from the NAB label index.
+# Falls back to plain `str` if NAB is absent so the server still starts cleanly.
+_AVAILABLE_NAB_STREAMS: tuple[str, ...] = bench_nab.list_nab_stream_names()
+if _AVAILABLE_NAB_STREAMS:
+    NABStreamParam = Literal[_AVAILABLE_NAB_STREAMS]  # type: ignore[valid-type]
+    _DEFAULT_UI_STREAM: str = (
+        bench_nab.DEFAULT_NAB_STREAM
+        if bench_nab.DEFAULT_NAB_STREAM in _AVAILABLE_NAB_STREAMS
+        else _AVAILABLE_NAB_STREAMS[0]
+    )
+else:
+    NABStreamParam = str  # type: ignore[misc]
+    _DEFAULT_UI_STREAM = bench_nab.DEFAULT_NAB_STREAM
+
+_STREAM_PARAM_DESC = (
+    "NAB telemetry stream path to inspect (call list_streams to browse all available streams with spans and row counts)."
+)
 
 mcp = FastMCP(
     "kalman-adaptive-lab-mcp",
@@ -331,14 +351,21 @@ def _resolve_server_stream(
         only_id = next(iter(_BENCHMARK_CACHE.keys()))
         return _resolve_server_stream(benchmark_id=only_id)
 
-    return None, None, None, {
+    valid_nab = bench_nab.list_nab_stream_names()
+    suggestions = bench_nab.suggest_similar_streams(str(stream or ""), valid_nab, limit=10) if valid_nab else []
+    err_payload: dict[str, Any] = {
         "error": "STREAM_NOT_FOUND",
+        "stream": stream,
         "message": (
             f"Could not resolve target stream ({stream!r}). Pass benchmark_id, profile_id, "
-            f"or a cached source_url / 'preset:...' stream name."
+            f"or a valid NAB stream / 'preset:...' name."
         ),
         "valid": {"cached_benchmarks": list(_BENCHMARK_CACHE.keys()), "profiles": list_profile_ids()},
+        "next_step": "Call list_streams to see all available stream paths, or pass a valid benchmark_id / profile_id.",
     }
+    if suggestions:
+        err_payload["suggestions"] = suggestions
+    return None, None, None, err_payload
 
 
 def _attach_error_next_step(err: dict[str, Any]) -> dict[str, Any]:
@@ -487,18 +514,44 @@ def verify_answer(
     )
 
 
+@mcp.tool()
+def list_streams() -> dict[str, Any]:
+    """List all available NAB telemetry stream paths with row counts and time spans (read-only)."""
+    nab_root = bench_nab.resolve_nab_dir()
+    try:
+        items = bench_nab.list_nab_streams_metadata(nab_root)
+    except FileNotFoundError as exc:
+        return bench_nab.build_missing_nab_error("", exc, nab_dir=nab_root)
+    return {
+        "nab_dir": str(nab_root),
+        "count": len(items),
+        "streams": items,
+    }
+
+
 @mcp.tool(app=True)
 def render_claims_ledger(
-    stream: str,
-    answer_text: str,
-    claims: list[dict[str, Any]],
-    session_id: str | None = None,
+    stream: Annotated[NABStreamParam, Field(description=_STREAM_PARAM_DESC)] = _DEFAULT_UI_STREAM,
+    answer_text: Annotated[
+        str,
+        Field(description="Answer text containing the numeric claims to audit against the ledger."),
+    ] = "",
+    claims: Annotated[
+        list[dict[str, Any]] | None,
+        Field(description="Structured claims list: [{value, source_calls, how}]."),
+    ] = None,
+    session_id: Annotated[
+        str | None,
+        Field(
+            description="Optional. The session whose recorded calls the claims refer to. Leave blank for the default session."
+        ),
+    ] = None,
 ) -> PrefabApp | dict[str, Any]:
     """Render the Prefab Claims Ledger UI verifying claims strictly against the session call ledger."""
     return _render_claims_ledger_view(
         stream=stream,
         answer_text=answer_text,
-        claims=claims,
+        claims=list(claims or []),
         session_id=session_id,
         ledger=_CALL_LEDGER,
     )
@@ -571,8 +624,11 @@ def render_claims_demo(
 
 @mcp.tool(app=True)
 def render_investigation_board(
-    stream: str,
-    session_id: str | None = None,
+    stream: Annotated[NABStreamParam, Field(description=_STREAM_PARAM_DESC)] = _DEFAULT_UI_STREAM,
+    session_id: Annotated[
+        str | None,
+        Field(description="Optional. Label for this board's call log. Leave blank to start a new one."),
+    ] = None,
 ) -> PrefabApp | dict[str, Any]:
     """Render the read-only Prefab Investigation Board for interactive exact querying and pinning."""
     return _render_investigation_board_view(

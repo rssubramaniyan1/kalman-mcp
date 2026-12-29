@@ -318,7 +318,7 @@ def test_prefab_dashboard_serializes(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_server_registers_expected_mcp_tools() -> None:
-    """Verify the FastMCP server registers the 9 expected tools."""
+    """Verify the FastMCP server registers the 10 expected tools."""
     tools = asyncio.run(server.mcp.list_tools())
     names = {t.name for t in tools}
     assert names == {
@@ -331,6 +331,7 @@ def test_server_registers_expected_mcp_tools() -> None:
         "render_claims_demo",
         "pinned_summary",
         "render_investigation_board",
+        "list_streams",
     }
 
 

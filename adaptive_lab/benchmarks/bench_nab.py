@@ -31,10 +31,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import difflib
 import json
 import math
 import os
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +56,7 @@ PROBATION_PERCENT = 0.15
 PROBATION_MAX_ROWS = int(PROBATION_PERCENT * 5000)  # Exact NAB spec: 750 rows
 NAB_DIR_ENV_VAR = "NAB_DIR"
 DEFAULT_NAB_DIR = Path("/tmp/NAB")
+DEFAULT_NAB_STREAM = "realTraffic/occupancy_t4013.csv"
 
 # Published NAB reference detectors to display (Windowed Gaussian covers 3-sigma baseline)
 NAB_PUBLISHED_REFS = [
@@ -90,34 +93,133 @@ def resolve_nab_dir(nab_dir: Path | str | None = None) -> Path:
     return DEFAULT_NAB_DIR
 
 
+def list_nab_stream_names(nab_dir: Path | str | None = None) -> tuple[str, ...]:
+    """Return sorted NAB stream relative paths from `labels/combined_windows.json`, or `()` if NAB is absent."""
+    root = resolve_nab_dir(nab_dir)
+    labels_path = root / "labels" / "combined_windows.json"
+    if not labels_path.exists():
+        return ()
+    try:
+        windows_map: dict[str, Any] = json.loads(labels_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ()
+    if not isinstance(windows_map, dict):
+        return ()
+    return tuple(sorted(str(k) for k in windows_map.keys()))
+
+
+def list_nab_streams_metadata(nab_dir: Path | str | None = None) -> list[dict[str, Any]]:
+    """Return sorted metadata (`stream`, `rows`, `t_start`, `t_end`) for every NAB stream."""
+    root = resolve_nab_dir(nab_dir)
+    labels_path = root / "labels" / "combined_windows.json"
+    if not labels_path.exists():
+        raise FileNotFoundError(
+            f"Missing NAB labels file '{labels_path}'. Set {NAB_DIR_ENV_VAR} to an existing "
+            f"numenta/NAB checkout or clone it to '{root}':\n"
+            f"  git clone --depth 1 https://github.com/numenta/NAB.git {root}"
+        )
+    windows_map: dict[str, Any] = json.loads(labels_path.read_text(encoding="utf-8"))
+    items: list[dict[str, Any]] = []
+    for rel_path in sorted(windows_map.keys()):
+        csv_path = root / "data" / rel_path
+        if not csv_path.exists():
+            continue
+        first_ts: str | None = None
+        last_ts: str | None = None
+        row_count = 0
+        with csv_path.open("r", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh)
+            for row in reader:
+                ts_raw = (row.get("timestamp") or "").strip()
+                if first_ts is None:
+                    first_ts = ts_raw
+                last_ts = ts_raw
+                row_count += 1
+        items.append(
+            {
+                "stream": rel_path,
+                "rows": row_count,
+                "t_start": first_ts,
+                "t_end": last_ts,
+            }
+        )
+    return items
+
+
+def suggest_similar_streams(
+    query: str,
+    valid_streams: Sequence[str],
+    *,
+    limit: int = 10,
+) -> list[str]:
+    """Return up to `limit` closest valid stream names using substring + SequenceMatcher similarity."""
+    if not valid_streams or limit <= 0:
+        return []
+    q = str(query or "").strip().lower()
+    if not q:
+        return list(valid_streams[:limit])
+    q_base = q.rsplit("/", 1)[-1]
+
+    def _score(name: str) -> tuple[int, float, str]:
+        nl = name.lower()
+        nb = nl.rsplit("/", 1)[-1]
+        sub_hit = 1 if (q in nl or (q_base and q_base in nb)) else 0
+        sim_full = difflib.SequenceMatcher(None, q, nl).ratio()
+        sim_base = difflib.SequenceMatcher(None, q_base, nb).ratio() if q_base else 0.0
+        return (sub_hit, max(sim_full, sim_base), nl)
+
+    ranked = sorted(valid_streams, key=_score, reverse=True)
+    return ranked[:limit]
+
+
 def build_missing_nab_error(
     stream: str,
     exc: FileNotFoundError | None = None,
     *,
     nab_dir: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Return the canonical structured `NAB_DATA_NOT_FOUND` error shared across UI and server tools."""
+    """Return canonical structured error: `NAB_DATA_NOT_FOUND` if NAB is absent, or `UNKNOWN_STREAM` with suggestions."""
     nab_root = resolve_nab_dir(nab_dir)
     clean_stream = str(stream or "").strip()
     expected_labels = nab_root / "labels" / "combined_windows.json"
     expected_csv = nab_root / "data" / clean_stream.lstrip("/") if clean_stream else nab_root / "data"
-    expected_loc = str(expected_labels if not expected_labels.exists() else expected_csv)
-    how_to_set = (
-        f"Clone numenta/NAB (`git clone --depth 1 https://github.com/numenta/NAB.git {nab_root}`) "
-        f"or set the {NAB_DIR_ENV_VAR} environment variable to an existing NAB checkout."
+
+    if not expected_labels.exists():
+        how_to_set = (
+            f"Clone numenta/NAB (`git clone --depth 1 https://github.com/numenta/NAB.git {nab_root}`) "
+            f"or set the {NAB_DIR_ENV_VAR} environment variable to an existing NAB checkout."
+        )
+        msg = (
+            str(exc)
+            if exc is not None
+            else f"NAB data not found at '{expected_labels}'."
+        )
+        return {
+            "error": "NAB_DATA_NOT_FOUND",
+            "stream": clean_stream,
+            "expected_location": str(expected_labels),
+            "env_var": NAB_DIR_ENV_VAR,
+            "how_to_set": how_to_set,
+            "next_step": how_to_set,
+            "message": msg,
+        }
+
+    valid_names = list_nab_stream_names(nab_root)
+    suggestions = suggest_similar_streams(clean_stream, valid_names, limit=10)
+    next_step = (
+        "Call list_streams to see all available stream paths, or retry with one of the suggested streams."
     )
     msg = (
         str(exc)
         if exc is not None
-        else f"NAB stream '{clean_stream}' could not be loaded from '{expected_loc}'."
+        else f"Unknown stream '{clean_stream}' (not found at '{expected_csv}')."
     )
     return {
-        "error": "NAB_DATA_NOT_FOUND",
+        "error": "UNKNOWN_STREAM",
         "stream": clean_stream,
-        "expected_location": expected_loc,
-        "env_var": NAB_DIR_ENV_VAR,
-        "how_to_set": how_to_set,
-        "next_step": how_to_set,
+        "expected_location": str(expected_csv),
+        "suggestions": suggestions,
+        "next_step": next_step,
         "message": msg,
     }
 
