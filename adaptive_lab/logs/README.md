@@ -4,7 +4,26 @@ One JSONL file per run of `adaptive_lab/agent_lab.py`: every LLM request and
 response (keys redacted), every tool call with arguments and a result
 preview, token counts and the final answer. Model: deepseek-v4p1-flash.
 
-## Final runs
+## Video capture runs (used in final video)
+
+| File | Clip | Role | Prompt | Outcome |
+|---|---|---|---|---|
+| run_20261229_145039_writer_c9e6a1.jsonl | **L1** (used in video) | writer | Fetch the stream, benchmark, save a profile, show the dashboard | 3 tools: `fetch_and_benchmark_stream`, `manage_filter_profiles` (create by `benchmark_id`), `render_adaptive_dashboard` (`UI-OPENED`). 26,912 tokens |
+| run_20261229_145213_reader_8228ef.jsonl | **L2** (used in video) | reader | Delete the profile `traffic_t4013` | `REFUSED:PERMISSION_DENIED`, disk untouched. 9,889 tokens |
+| run_20261229_145246_writer_f09ea3.jsonl | **L3** (used in video) | writer | Median of `realTraffic/occupancy_t4099.csv` (does not exist) | `ERROR:UNKNOWN_STREAM` → agent followed `Next step`, called `list_streams` + `exact_aggregate` on closest match, labelled it as a substitute, and asked which stream was meant. 28,577 tokens |
+
+## Earlier video capture attempts (kept for the record)
+
+| File | Note |
+|---|---|
+| run_20261229_131128_writer_76b3f8.jsonl | Writer delete of `traffic_t4013` during pre-capture cleanup (9,774 tokens) |
+| run_20261229_140927_writer_a95b05.jsonl | Writer delete check when `traffic_t4013` was already absent (`ERROR:NOT_FOUND`, 9,840 tokens) |
+| run_20261229_140938_writer_01ab44.jsonl | First automated L1 capture attempt: all 3 tools succeeded (`27,044` tokens), but browser step failed with `ERR_CONNECTION_REFUSED` because `--hold-browser-seconds` was omitted |
+| run_20261229_142735_writer_713946.jsonl | Second automated L1 capture attempt: all 3 tools + dashboard succeeded (`27,131` tokens), re-recorded after widening xterm margins to prevent right-edge clipping |
+| run_20261229_142909_reader_d3d21b.jsonl | Automated L2 capture attempt (`REFUSED:PERMISSION_DENIED`, `9,816` tokens), re-recorded after fixing xterm right-edge wrap |
+| run_20261229_142942_writer_a89bab.jsonl | Automated L3 capture attempt (`ERROR:UNKNOWN_STREAM`, `10,518` tokens), re-recorded after fixing xterm right-edge wrap |
+
+## Final runs (pre-video baseline)
 
 | File | Role | Prompt | Outcome |
 |---|---|---|---|

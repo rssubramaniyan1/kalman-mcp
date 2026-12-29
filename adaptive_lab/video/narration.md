@@ -58,7 +58,7 @@ Two safety questions follow. How do you stop an agent from deleting local files 
 
 In the first clip, the server starts in reader mode, and the user asks to delete the saved profile. Earlier, our file tool exposed a role parameter, letting a model escalate itself in one call. We removed it from the schema. The role is set on the server at launch, and the model has no argument to change it. The trace prints a refusal, disk stays untouched, and the agent explains what a writer session needs.
 
-Next, in writer mode, we ask for a missing stream. The exact query tool returns an unknown-stream error with up to ten closest valid names and points to the catalog. The agent does not guess or recover silently. It lists those valid names and asks which stream was meant.
+Next, in writer mode, we ask for a missing stream. The exact query tool returns an unknown-stream error with up to ten closest valid names and points to the catalog. The agent follows the hint: it checks the stream catalog, offers the closest match clearly labelled as a substitute, and asks which stream was meant.
 
 ---
 
