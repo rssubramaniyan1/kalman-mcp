@@ -317,14 +317,16 @@ def test_prefab_dashboard_serializes(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "$prefab" in rendered_json and "view" in rendered_json
 
 
-def test_server_registers_exact_three_tools() -> None:
-    """Verify the FastMCP server registers exactly the 3 expected tools."""
+def test_server_registers_expected_mcp_tools() -> None:
+    """Verify the FastMCP server registers the 5 expected tools (3 original + exact_aggregate + verify_answer)."""
     tools = asyncio.run(server.mcp.list_tools())
     names = {t.name for t in tools}
     assert names == {
         "fetch_and_benchmark_stream",
         "manage_filter_profiles",
         "render_adaptive_dashboard",
+        "exact_aggregate",
+        "verify_answer",
     }
 
 

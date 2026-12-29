@@ -1,9 +1,11 @@
 """FastMCP 3.2+ (`fastmcp[apps]`) server: `kalman-adaptive-lab-mcp`.
 
-Registers exactly 3 tools:
+Registers 5 tools:
   1. fetch_and_benchmark_stream  — Live NOAA/USGS/JSON/CSV or preset fetch + Vanilla vs. NIS-Adaptive KF + compression
   2. manage_filter_profiles      — Local JSON CRUD with read-only permission guard, inspect_window zoom & cache hydration
   3. render_adaptive_dashboard   — Prefab UI (@mcp.tool(app=True)) proving Adaptive KF vs. Vanilla KF
+  4. exact_aggregate             — Exact server-side aggregation over raw streams with validation + per-session call ledger
+  5. verify_answer               — Deterministic claim verification recomputed strictly from named ledger calls
 """
 
 from __future__ import annotations
@@ -17,12 +19,16 @@ from prefab_ui.app import PrefabApp
 
 try:
     from .data_loaders import load_time_series
+    from .exact_ops import compute_exact_aggregate
     from .kalman_adaptive import FilterMode, run_adaptive_benchmark
+    from .provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
     from .storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
     from .ui_prefab import build_adaptive_comparison_ui
 except ImportError:
     from data_loaders import load_time_series
+    from exact_ops import compute_exact_aggregate
     from kalman_adaptive import FilterMode, run_adaptive_benchmark
+    from provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
     from storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
     from ui_prefab import build_adaptive_comparison_ui
 
@@ -30,6 +36,8 @@ except ImportError:
 MAX_CACHE_ENTRIES = 32
 _BENCHMARK_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _BENCHMARK_COUNTER = 0
+# Bounded per-session call ledger (max 200 calls/session, max 50 sessions, oldest evicted)
+_CALL_LEDGER = CallLedger(max_calls_per_session=200, max_sessions=50)
 
 mcp = FastMCP(
     "kalman-adaptive-lab-mcp",
@@ -214,6 +222,186 @@ def render_adaptive_dashboard(profile_id: str) -> PrefabApp:
         )
     hydrated = _hydrate_payload_with_cached_timeline(profile) or profile
     return build_adaptive_comparison_ui(hydrated)
+
+
+def _resolve_server_stream(
+    *,
+    stream: str | None = None,
+    benchmark_id: str | None = None,
+    profile_id: str | None = None,
+) -> tuple[str | None, list[float] | None, list[float] | None, dict[str, Any] | None]:
+    """Resolve raw `(timestamps, values)` from cached benchmark, saved profile, or built-in preset."""
+    # 1. Explicit benchmark_id in server cache
+    if benchmark_id:
+        cached = _BENCHMARK_CACHE.get(str(benchmark_id))
+        if cached is not None and isinstance(cached.get("timeline"), list) and cached["timeline"]:
+            _BENCHMARK_CACHE.move_to_end(str(benchmark_id))
+            tl = cached["timeline"]
+            return (
+                str(cached.get("source_url") or benchmark_id),
+                [float(row["t"]) for row in tl],
+                [float(row["raw"]) for row in tl],
+                None,
+            )
+        return None, None, None, {
+            "error": "STREAM_NOT_FOUND",
+            "message": f"benchmark_id '{benchmark_id}' not found in server cache.",
+            "valid": {"cached_benchmarks": list(_BENCHMARK_CACHE.keys()), "profiles": list_profile_ids()},
+        }
+
+    # 2. Explicit profile_id in local store
+    if profile_id:
+        try:
+            prof = read_profile_or_none(profile_id)
+        except StoreCorruptError as exc:
+            return None, None, None, {
+                "error": "CORRUPT_STORE",
+                "message": str(exc),
+                "valid": {"cached_benchmarks": list(_BENCHMARK_CACHE.keys())},
+            }
+        if prof is not None:
+            hydrated = _hydrate_payload_with_cached_timeline(prof) or prof
+            tl = hydrated.get("timeline")
+            if isinstance(tl, list) and tl:
+                return (
+                    str(hydrated.get("source_url") or profile_id),
+                    [float(row["t"]) for row in tl],
+                    [float(row["raw"]) for row in tl],
+                    None,
+                )
+        return None, None, None, {
+            "error": "STREAM_NOT_FOUND",
+            "message": f"profile_id '{profile_id}' not found or has no timeline attached.",
+            "valid": {"cached_benchmarks": list(_BENCHMARK_CACHE.keys()), "profiles": list_profile_ids()},
+        }
+
+    # 3. `stream` matching a cached benchmark_id, cached source_url, saved profile_id, or preset: name
+    if stream:
+        s_clean = str(stream).strip()
+        if s_clean in _BENCHMARK_CACHE:
+            return _resolve_server_stream(benchmark_id=s_clean)
+        for bm_k in reversed(list(_BENCHMARK_CACHE.keys())):
+            cached = _BENCHMARK_CACHE[bm_k]
+            if str(cached.get("source_url") or "") == s_clean and isinstance(cached.get("timeline"), list) and cached["timeline"]:
+                tl = cached["timeline"]
+                return s_clean, [float(row["t"]) for row in tl], [float(row["raw"]) for row in tl], None
+        if s_clean.startswith("preset:"):
+            try:
+                pts, _ = load_time_series(s_clean)
+                return s_clean, [float(p["t"]) for p in pts], [float(p["value"]) for p in pts], None
+            except ValueError as exc:
+                return None, None, None, {
+                    "error": "STREAM_NOT_FOUND",
+                    "message": str(exc),
+                    "valid": {"cached_benchmarks": list(_BENCHMARK_CACHE.keys()), "profiles": list_profile_ids()},
+                }
+        try:
+            prof = read_profile_or_none(s_clean)
+        except StoreCorruptError:
+            prof = None
+        if prof is not None:
+            return _resolve_server_stream(profile_id=s_clean)
+
+    # 4. If exactly one benchmark is cached and no identifier was supplied, use it
+    if not stream and len(_BENCHMARK_CACHE) == 1:
+        only_id = next(iter(_BENCHMARK_CACHE.keys()))
+        return _resolve_server_stream(benchmark_id=only_id)
+
+    return None, None, None, {
+        "error": "STREAM_NOT_FOUND",
+        "message": (
+            f"Could not resolve target stream ({stream!r}). Pass benchmark_id, profile_id, "
+            f"or a cached source_url / 'preset:...' stream name."
+        ),
+        "valid": {"cached_benchmarks": list(_BENCHMARK_CACHE.keys()), "profiles": list_profile_ids()},
+    }
+
+
+@mcp.tool()
+def exact_aggregate(
+    op: str,
+    t_start: str | float | None = None,
+    t_end: str | float | None = None,
+    threshold: float | None = None,
+    stream: str | None = None,
+    benchmark_id: str | None = None,
+    profile_id: str | None = None,
+    include_extreme_timestamp: bool = True,
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """Compute an exact server-side aggregate on a raw stream and record it in the session call ledger.
+
+    Supported `op` values: `min`, `max`, `mean`, `median`, `count`, `count_above`
+    (requires `threshold`), `crossings_above` (requires `threshold`), `argmax`, `argmin`.
+
+    Returns a compact JSON dict including `call_id` (1, 2, 3...) for provenance tracking
+    with `verify_answer`. When `include_extreme_timestamp=True` (server default), `max`
+    and `min` also return `"timestamp"` of the extreme.
+    """
+    sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
+    resolved_name, ts_list, vals_list, res_err = _resolve_server_stream(
+        stream=stream,
+        benchmark_id=benchmark_id,
+        profile_id=profile_id,
+    )
+    if res_err is not None or ts_list is None or vals_list is None or resolved_name is None:
+        err_out = dict(res_err or {"error": "STREAM_NOT_FOUND", "message": "Unable to resolve stream.", "valid": {}})
+        call_id = _CALL_LEDGER.record_call(
+            session_id=sid,
+            op=op,
+            stream=stream or benchmark_id or profile_id,
+            t_start=t_start,
+            t_end=t_end,
+            threshold=threshold,
+            returned=err_out,
+        )
+        return {**err_out, "call_id": call_id, "session_id": sid}
+
+    result = compute_exact_aggregate(
+        ts_list,
+        vals_list,
+        stream_name=resolved_name,
+        op=op,
+        t_start=t_start,
+        t_end=t_end,
+        threshold=threshold,
+        structured_errors=True,
+        include_extreme_timestamp=include_extreme_timestamp,
+    )
+    call_id = _CALL_LEDGER.record_call(
+        session_id=sid,
+        op=op,
+        stream=resolved_name,
+        t_start=t_start,
+        t_end=t_end,
+        threshold=threshold,
+        returned=result,
+    )
+    return {**result, "call_id": call_id, "session_id": sid}
+
+
+@mcp.tool()
+def verify_answer(
+    claims: list[dict[str, Any]],
+    answer_text: str = "",
+    session_id: str | None = None,
+) -> dict[str, Any]:
+    """Verify numeric claims strictly by recomputing from named `exact_aggregate` ledger calls.
+
+    Each claim must have `{"value": number, "source_calls": [call_ids], "how": op}`, where
+    `how` is one of `"returned"`, `"diff"` (`a - b`), `"ratio"` (`a / b`),
+    `"pct_change"` (`(new - old) / old * 100`), or `"sum"`.
+
+    Tolerance: a claim passes if it equals the recomputed value after rounding the
+    recomputed value to the number of decimal places the claim was written with.
+    The server never searches the ledger for an unclaimed value that happens to match.
+    """
+    return verify_answer_against_ledger(
+        _CALL_LEDGER,
+        claims,
+        answer_text=answer_text,
+        session_id=session_id,
+    )
 
 
 if __name__ == "__main__":

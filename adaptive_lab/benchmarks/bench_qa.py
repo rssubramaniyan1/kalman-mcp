@@ -57,11 +57,16 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from adaptive_lab.benchmarks import bench_nab  # noqa: E402
+from adaptive_lab.exact_ops import (  # noqa: E402
+    EXACT_AGG_OPS,
+    TS_FMT,
+    compute_exact_aggregate,
+    parse_flexible_ts as _parse_flexible_ts,
+)
 
 DEFAULT_ANSWER_KEY_PATH = Path(__file__).resolve().parent / "qa_answer_key.json"
 DEFAULT_RESULTS_PATH = Path(__file__).resolve().parent / "qa_results.json"
 
-TS_FMT = "%Y-%m-%d %H:%M:%S"
 TEMPLATE_ORDER: tuple[str, ...] = ("T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8")
 THIN_TEMPLATES: tuple[str, ...] = ("T5", "T8")
 UNINFORMATIVE_TEMPLATES: tuple[str, ...] = ("T4", "T7")
@@ -74,17 +79,6 @@ INSPECT_MAX_RETURNED_TOKENS = 4000
 INSPECT_BUDGET_EXHAUSTED_MSG = "BUDGET EXHAUSTED, answer now"
 EXACT_AGG_MAX_CALLS = 6
 EXACT_AGG_BUDGET_EXHAUSTED_MSG = "BUDGET EXHAUSTED, answer now"
-EXACT_AGG_OPS: tuple[str, ...] = (
-    "min",
-    "max",
-    "mean",
-    "median",
-    "count",
-    "count_above",
-    "crossings_above",
-    "argmax",
-    "argmin",
-)
 FATAL_HTTP_STATUSES: tuple[int, ...] = (401, 403, 404)
 TRUNCATION_WARN_PCT = 10.0
 
@@ -1251,18 +1245,6 @@ def _execute_inspect_with_budget(
     return out_str
 
 
-def _parse_flexible_ts(s: str, *, is_end: bool = False) -> datetime:
-    cleaned = str(s).strip()
-    if cleaned.endswith("Z"):
-        cleaned = cleaned[:-1]
-    if "T" in cleaned:
-        cleaned = cleaned.replace("T", " ")
-    if len(cleaned) == 10:
-        cleaned = cleaned + (" 23:59:59" if is_end else " 00:00:00")
-    dt = datetime.fromisoformat(cleaned)
-    return dt.replace(tzinfo=None)
-
-
 def _resolve_allowed_bundle(
     allowed_bundles: dict[str, StreamBundle],
     stream: str | None,
@@ -1293,77 +1275,30 @@ def execute_exact_aggregate(
     t_end: str | None = None,
     threshold: float | None = None,
     stream: str | None = None,
+    structured_errors: bool = False,
+    include_extreme_timestamp: bool = False,
 ) -> str:
-    """Generic server-side exact aggregation over the raw stream (Conditions 9 & 10). Returns one small JSON object."""
+    """Shared server-side exact aggregation over the raw stream (Conditions 9, 10 & 11).
+
+    Defaults (`structured_errors=False, include_extreme_timestamp=False`) preserve
+    byte-identical output with committed benchmark runs.
+    """
     bundle, err = _resolve_allowed_bundle(allowed_bundles, stream)
     if err is not None or bundle is None:
         return json.dumps({"error": err or "Stream resolution failed"})
 
-    op_clean = str(op or "").strip().lower()
-    if op_clean not in EXACT_AGG_OPS:
-        return json.dumps({"error": f"Unknown op '{op}'. Valid ops: {list(EXACT_AGG_OPS)}."})
-
     st = bundle.stream
-    ts = st.timestamps
-    vals = st.values
-    try:
-        dt0 = _parse_flexible_ts(t_start, is_end=False) if t_start else ts[0]
-        dt1 = _parse_flexible_ts(t_end, is_end=True) if t_end else ts[-1]
-    except ValueError as exc:
-        return json.dumps({"error": f"Invalid timestamp bound: {exc}. Use 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."})
-
-    idxs = [i for i, t in enumerate(ts) if dt0 <= t <= dt1]
-    if not idxs:
-        return json.dumps(
-            {
-                "error": f"No samples between {dt0.strftime(TS_FMT)} and {dt1.strftime(TS_FMT)} "
-                f"(stream covers {ts[0].strftime(TS_FMT)} to {ts[-1].strftime(TS_FMT)}).",
-                "stream": st.rel_path,
-                "op": op_clean,
-                "count": 0,
-            }
-        )
-
-    sub_vals = vals[idxs]
-    out: dict[str, Any] = {
-        "stream": st.rel_path,
-        "op": op_clean,
-        "t_start": ts[idxs[0]].strftime(TS_FMT),
-        "t_end": ts[idxs[-1]].strftime(TS_FMT),
-        "count": len(idxs),
-    }
-
-    if op_clean == "min":
-        out["result"] = round(float(np.min(sub_vals)), 6)
-    elif op_clean == "max":
-        out["result"] = round(float(np.max(sub_vals)), 6)
-    elif op_clean == "mean":
-        out["result"] = round(float(np.mean(sub_vals)), 6)
-    elif op_clean == "median":
-        out["result"] = round(float(np.median(sub_vals)), 6)
-    elif op_clean == "count":
-        out["result"] = int(len(idxs))
-    elif op_clean in ("count_above", "crossings_above"):
-        if threshold is None:
-            return json.dumps({"error": f"Op '{op_clean}' requires numeric `threshold`."})
-        try:
-            thresh_f = float(threshold)
-        except (TypeError, ValueError):
-            return json.dumps({"error": f"Invalid numeric threshold '{threshold}'."})
-        out["threshold"] = thresh_f
-        if op_clean == "count_above":
-            out["result"] = int(np.sum(sub_vals > thresh_f))
-        else:
-            out["result"] = int(_count_upward_crossings(sub_vals, thresh_f))
-    elif op_clean == "argmax":
-        hi_i = idxs[int(np.argmax(sub_vals))]
-        out["result"] = ts[hi_i].strftime(TS_FMT)
-        out["value"] = round(float(vals[hi_i]), 6)
-    elif op_clean == "argmin":
-        lo_i = idxs[int(np.argmin(sub_vals))]
-        out["result"] = ts[lo_i].strftime(TS_FMT)
-        out["value"] = round(float(vals[lo_i]), 6)
-
+    out = compute_exact_aggregate(
+        st.timestamps,
+        st.values,
+        stream_name=st.rel_path,
+        op=op,
+        t_start=t_start,
+        t_end=t_end,
+        threshold=threshold,
+        structured_errors=structured_errors,
+        include_extreme_timestamp=include_extreme_timestamp,
+    )
     return json.dumps(out)
 
 
