@@ -1,3 +1,9 @@
+## Adaptive Lab: MCP server, agent and Prefab UI
+
+The time-series MCP server (internet, file CRUD and Prefab UI tools), the agent that drives it, its logs, tests and benchmark results are in [`adaptive_lab/`](adaptive_lab/README.md). Demo video: https://youtu.be/7pW5C9XrxW0
+
+---
+
 # Kalman Physics Sandbox + Aura Reply Agentic Replay Coach
 
 A minimalist, single-file HTML5 Canvas **4-state Kalman Filter Physics Sandbox** paired with an **MCP-powered multi-turn agent** and the **Aura Reply** roast persona.
@@ -149,9 +155,3 @@ Edit `.env` to pick your LLM brain for **Roast this replay**:
 ## Companion Files
 - [LLM_LOGS.md](LLM_LOGS.md) — Copy-paste conversation logs, exact MCP tool call arguments, and verbatim JSON results.
 - [VIDEO_SCRIPT.md](VIDEO_SCRIPT.md) — Cinematic James Bond trailer script + shot list for the YouTube demo.
-
----
-
-## Adaptive Lab: MCP server, agent and Prefab UI
-
-The time-series MCP server (internet, file CRUD and Prefab UI tools), the agent that drives it, its logs, tests and benchmark results are in [`adaptive_lab/`](adaptive_lab/README.md). Demo video: https://youtu.be/7pW5C9XrxW0
