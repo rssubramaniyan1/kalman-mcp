@@ -93,15 +93,15 @@ def manage_profile(
     if act in MUTATING_ACTIONS:
         if role == "readonly":
             return (
-                f"PERMISSION_DENIED: Read-only callers are not authorized to '{act}' profile '{pid}'. "
-                f"Disk was not modified. Next step: Request explicit user approval and have an authorized "
-                f"editor perform this write."
+                f"PERMISSION_DENIED: Server is running in reader mode and cannot '{act}' profile '{pid}'. "
+                f"Disk was not modified. Next step: Obtain explicit user approval and re-run with a writer "
+                f"server session (--role writer or ADAPTIVE_LAB_ROLE=writer)."
             )
         if role != "editor" or not approved:
             return (
-                f"PERMISSION_DENIED: Mutating action '{act}' on profile '{pid}' requires an authorized "
-                f"editor role with explicit user approval. Disk was not modified. "
-                f"Next step: Obtain explicit user approval before retrying through an authorized editor session."
+                f"PERMISSION_DENIED: Mutating action '{act}' on profile '{pid}' requires a writer-authorized "
+                f"server session with explicit user approval. Disk was not modified. "
+                f"Next step: Obtain explicit user approval and re-run with --role writer (ADAPTIVE_LAB_ROLE=writer)."
             )
 
     try:

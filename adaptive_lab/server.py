@@ -15,6 +15,8 @@ Registers 10 tools:
 
 from __future__ import annotations
 
+import argparse
+import os
 from collections import OrderedDict
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -57,6 +59,18 @@ _BENCHMARK_CACHE: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _BENCHMARK_COUNTER = 0
 # Bounded per-session call ledger (max 200 calls/session, max 50 sessions, oldest evicted)
 _CALL_LEDGER = CallLedger(max_calls_per_session=200, max_sessions=50)
+
+# Server-side authority for profile writes: ONLY configurable via ADAPTIVE_LAB_ROLE env or --role CLI flag.
+# Never exposed as an MCP tool argument. Default is strictly "reader".
+ROLE_ENV_VAR = "ADAPTIVE_LAB_ROLE"
+VALID_SERVER_ROLES: tuple[str, ...] = ("reader", "writer")
+_SERVER_ROLE_OVERRIDE: str | None = None
+
+
+def get_server_role() -> Literal["reader", "writer"]:
+    """Return the active server-side permission role ('reader' or 'writer'), defaulting to 'reader'."""
+    raw = _SERVER_ROLE_OVERRIDE if _SERVER_ROLE_OVERRIDE is not None else os.environ.get(ROLE_ENV_VAR, "reader")
+    return "writer" if str(raw or "").strip().lower() == "writer" else "reader"
 
 # Dynamic enum of available NAB stream paths built at server start from the NAB label index.
 # Falls back to plain `str` if NAB is absent so the server still starts cleanly.
@@ -191,8 +205,6 @@ def manage_filter_profiles(
     action: str,
     profile_id: str,
     payload: dict[str, Any] | None = None,
-    caller_role: str = "readonly",
-    approved: bool = False,
     t_start: float | None = None,
     t_end: float | None = None,
 ) -> dict[str, Any] | str:
@@ -200,20 +212,22 @@ def manage_filter_profiles(
 
     Actions: 'create', 'read', 'update', 'delete', 'list', 'inspect_window' (read-only zoom
     into raw timeline points between `t_start` and `t_end` for any surprise or overflow range).
-    Mutating actions require an authorized editor with explicit user approval; 'readonly' callers
-    are blocked without modifying disk.
+    Write permissions are enforced strictly by server-side role (`ADAPTIVE_LAB_ROLE` / `--role`,
+    default `reader`) and cannot be overridden via tool arguments.
     """
     hydrated = (
         _hydrate_payload_with_cached_timeline(payload)
         if (action or "").strip().lower() in ("create", "update")
         else payload
     )
+    server_role = get_server_role()
+    is_writer = server_role == "writer"
     result = manage_profile(
         action=action,
         profile_id=profile_id,
         payload=hydrated,
-        caller_role=caller_role,
-        approved=approved,
+        caller_role="editor" if is_writer else "readonly",
+        approved=is_writer,
         t_start=t_start,
         t_end=t_end,
     )
@@ -638,5 +652,32 @@ def render_investigation_board(
     )
 
 
+def main(argv: list[str] | None = None) -> None:
+    global _SERVER_ROLE_OVERRIDE
+    parser = argparse.ArgumentParser(description="Run the kalman-adaptive-lab-mcp FastMCP server.")
+    parser.add_argument(
+        "--role",
+        choices=VALID_SERVER_ROLES,
+        default=None,
+        help=f"Server-side permission role (overrides {ROLE_ENV_VAR}; default: reader).",
+    )
+    parser.add_argument(
+        "--transport",
+        choices=("stdio", "streamable-http", "sse"),
+        default="stdio",
+        help="MCP transport (default: stdio).",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host for HTTP transports (default: 127.0.0.1).")
+    parser.add_argument("--port", type=int, default=8000, help="Bind port for HTTP transports (default: 8000).")
+    args = parser.parse_args(argv)
+    if args.role is not None:
+        _SERVER_ROLE_OVERRIDE = args.role
+        os.environ[ROLE_ENV_VAR] = args.role
+    if args.transport == "stdio":
+        mcp.run()
+    else:
+        mcp.run(transport=args.transport, host=args.host, port=args.port)
+
+
 if __name__ == "__main__":
-    mcp.run()
+    main()

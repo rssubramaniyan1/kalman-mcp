@@ -222,26 +222,54 @@ def test_crud_lifecycle(tmp_path: Path) -> None:
 
 
 def test_readonly_permission_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Readonly caller is blocked with PERMISSION_DENIED + Next step and disk file is untouched."""
+    """Server-side reader role blocks create/update/delete, removes role args from MCP schema, and resists escalation."""
     temp_store = tmp_path / "profiles.json"
     initial_content = json.dumps({"existing": {"profile_id": "existing", "base_q": 0.05}}, indent=2)
     temp_store.write_text(initial_content, encoding="utf-8")
     monkeypatch.setattr(storage, "DEFAULT_PROFILES_PATH", temp_store)
+    monkeypatch.setattr(server, "_SERVER_ROLE_OVERRIDE", None)
+    monkeypatch.delenv(server.ROLE_ENV_VAR, raising=False)
+    assert server.get_server_role() == "reader"
 
-    res = server.manage_filter_profiles(
-        action="create",
-        profile_id="blocked_write",
-        payload={"base_q": 0.05, "r": 1.0},
-        caller_role="readonly",
-        approved=False,
-    )
-    assert isinstance(res, str)
-    assert res.startswith("PERMISSION_DENIED:")
-    assert "Next step:" in res
-    assert "approval" in res.lower()
-    # Hardened guard: must NOT coach an unauthorized caller how to self-escalate parameters
-    assert "caller_role='editor'" not in res
-    # Disk contents must be byte-for-byte unchanged
+    # 1. Schema must NOT expose caller_role or approved over MCP
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    props = tools["manage_filter_profiles"].parameters.get("properties") or {}
+    assert "caller_role" not in props
+    assert "approved" not in props
+
+    # 2. Reader refuses create, update, and delete with PERMISSION_DENIED + Next step and touches no disk
+    for act, pid, payload in (
+        ("create", "blocked_write", {"base_q": 0.05, "r": 1.0}),
+        ("update", "existing", {"base_q": 0.2}),
+        ("delete", "existing", None),
+    ):
+        res = server.manage_filter_profiles(action=act, profile_id=pid, payload=payload)
+        assert isinstance(res, str)
+        assert res.startswith("PERMISSION_DENIED:")
+        assert "Next step:" in res
+        assert "approval" in res.lower()
+        assert "caller_role='editor'" not in res
+        assert temp_store.read_text(encoding="utf-8") == initial_content
+
+    # 3. Attempting to pass caller_role / approved via MCP call_tool is rejected or ignored; reader still cannot write
+    try:
+        mcp_res = asyncio.run(
+            server.mcp.call_tool(
+                "manage_filter_profiles",
+                {
+                    "action": "delete",
+                    "profile_id": "existing",
+                    "caller_role": "editor",
+                    "approved": True,
+                },
+            )
+        )
+        # If FastMCP ignores extra args instead of raising validation error, write must STILL be refused
+        text_out = " ".join(getattr(b, "text", str(b)) for b in (mcp_res.content or []))
+        assert "PERMISSION_DENIED:" in text_out
+    except Exception:
+        # Validation rejection of unexpected arguments caller_role / approved is also expected
+        pass
     assert temp_store.read_text(encoding="utf-8") == initial_content
 
 
@@ -303,14 +331,13 @@ def test_prefab_dashboard_serializes(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "Next step:" in str(exc_info.value)
 
     # Save compact (include_series=False) fetch result and verify server-side timeline hydration works!
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
     compact_bench = server.fetch_and_benchmark_stream(source_url="preset:regime_shift_demo")
     assert isinstance(compact_bench, dict) and "timeline" not in compact_bench
     server.manage_filter_profiles(
         action="create",
         profile_id="regime_demo_01",
         payload=compact_bench,
-        caller_role="editor",
-        approved=True,
     )
     rendered = server.render_adaptive_dashboard(profile_id="regime_demo_01")
     rendered_json = rendered.to_json()
@@ -639,20 +666,19 @@ def test_event_storm_emits_overflow_bucket_without_silent_loss(
     assert ov["total_duration_points"] >= ov["count"]
     assert "OVERFLOW count=" in res["compact_packet"]
 
-    # Save profile as editor, then zoom into the overflow range as a readonly caller via inspect_window
+    # Save profile in writer mode, then zoom into the overflow range in reader mode via inspect_window
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
     created = server.manage_filter_profiles(
         action="create",
         profile_id="storm_01",
         payload=res,
-        caller_role="editor",
-        approved=True,
     )
     assert isinstance(created, dict) and created["ok"] is True
 
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
     zoom = server.manage_filter_profiles(
         action="inspect_window",
         profile_id="storm_01",
-        caller_role="readonly",
         t_start=ov["t_start"],
         t_end=ov["t_start"] + 10.0,
     )
@@ -790,7 +816,8 @@ def test_default_fetch_response_smaller_than_raw_and_corrupt_store_handled(
     bad_store.write_text("{corrupt json!!!", encoding="utf-8")
     monkeypatch.setattr(storage, "DEFAULT_PROFILES_PATH", bad_store)
 
-    err_read = server.manage_filter_profiles(action="read", profile_id="any_id", caller_role="readonly")
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
+    err_read = server.manage_filter_profiles(action="read", profile_id="any_id")
     assert isinstance(err_read, str)
     assert err_read.startswith("CORRUPT_STORE:")
     assert "Next step:" in err_read
@@ -826,17 +853,16 @@ def test_cache_requires_explicit_benchmark_id_is_bounded_and_validates_window_bo
     assert len(server._BENCHMARK_CACHE) <= server.MAX_CACHE_ENTRIES
 
     # Non-numeric t_start/t_end in inspect_window returns actionable INVALID_BOUNDS + Next step:
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
     server.manage_filter_profiles(
         action="create",
         profile_id="bounds_check",
         payload=hydrated_ok,
-        caller_role="editor",
-        approved=True,
     )
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
     bad_bounds = server.manage_filter_profiles(
         action="inspect_window",
         profile_id="bounds_check",
-        caller_role="readonly",
         payload={"t_start": "not-a-number", "t_end": "abc"},
     )
     assert isinstance(bad_bounds, str)
@@ -855,37 +881,31 @@ def test_save_without_timeline_returns_warning(
     run = server.fetch_and_benchmark_stream(source_url="preset:boss_fight_demo")
     assert isinstance(run, dict)
 
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
     # Hydrated save: timeline attached, no warning
-    ok = server.manage_filter_profiles(
-        action="create", profile_id="with_tl", payload=run, caller_role="editor", approved=True
-    )
+    ok = server.manage_filter_profiles(action="create", profile_id="with_tl", payload=run)
     assert isinstance(ok, dict) and ok["ok"] is True
     assert "warning" not in ok
     assert len(ok["profile"]["timeline"]) == run["points"]
 
     # Missing benchmark_id: saved, but warned
     no_id = {k: v for k, v in run.items() if k != "benchmark_id"}
-    warned = server.manage_filter_profiles(
-        action="create", profile_id="no_id", payload=no_id, caller_role="editor", approved=True
-    )
+    warned = server.manage_filter_profiles(action="create", profile_id="no_id", payload=no_id)
     assert isinstance(warned, dict) and warned["ok"] is True
     assert warned["warning"].startswith("No timeline attached")
     assert "Next step:" in warned["warning"]
 
     # Evicted benchmark_id: saved, but warned with the id named
     server._BENCHMARK_CACHE.pop(run["benchmark_id"], None)
-    evicted = server.manage_filter_profiles(
-        action="create", profile_id="evicted", payload=run, caller_role="editor", approved=True
-    )
+    evicted = server.manage_filter_profiles(action="create", profile_id="evicted", payload=run)
     assert isinstance(evicted, dict) and run["benchmark_id"] in evicted["warning"]
 
     # Updating a profile that already holds a timeline must not warn
-    upd = server.manage_filter_profiles(
-        action="update", profile_id="with_tl", payload={"note": "x"}, caller_role="editor", approved=True
-    )
+    upd = server.manage_filter_profiles(action="update", profile_id="with_tl", payload={"note": "x"})
     assert isinstance(upd, dict) and "warning" not in upd
 
-    # Refused writes are returned unchanged (string), with no warning attached
+    # Refused writes in reader mode are returned unchanged (string), with no warning attached
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
     denied = server.manage_filter_profiles(action="create", profile_id="z", payload=no_id)
     assert isinstance(denied, str) and denied.startswith("PERMISSION_DENIED:")
 
