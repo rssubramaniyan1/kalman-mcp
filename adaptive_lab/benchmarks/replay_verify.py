@@ -212,6 +212,185 @@ def run_replay(paths: tuple[Path, ...] = DEFAULT_RESULT_FILES) -> str:
         "Because `T4` asks for a derived difference (`median(last 10%) - median(first 20%)`), almost all correct `T4` "
         "answers are falsely flagged under direct value tracing alone."
     )
+    lines.append("")
+    lines.append(run_t4_derived_replay(paths))
+    return "\n".join(lines)
+
+
+T4_WRONG_CAUSES: tuple[str, ...] = (
+    "wrong range used",
+    "wrong op used",
+    "never called median",
+    "truncated or no answer",
+    "arithmetic slip",
+    "other",
+)
+
+
+def _classify_wrong_t4_cause(rec: dict[str, Any], ans_val: str | int | float | None, ledger: CallLedger, sid: str) -> str:
+    """Assign exactly one root cause to a wrong T4 answer."""
+    if rec.get("truncated") or rec.get("declined") or ans_val is None:
+        return "truncated or no answer"
+
+    calls = ledger.list_calls(sid)
+    attempted_ops = [str(c.get("op") or "").strip().lower() for c in calls]
+    succeeded_medians = [
+        float(c["numeric_value"])
+        for c in calls
+        if c.get("op") == "median" and c.get("numeric_value") is not None
+    ]
+    # Non-median/non-count ops called within the 6-call budget (e.g. count_above, mean, argmax)
+    wrong_ops = [o for o in attempted_ops[:6] if o not in ("median", "count")]
+
+    meta = rec.get("meta") or {}
+    m_first = meta.get("median_first_20pct")
+    m_last = meta.get("median_last_10pct")
+
+    def _matches_val(v: float, target: Any) -> bool:
+        if target is None:
+            return False
+        tf = float(target)
+        return abs(v - tf) <= max(1e-5, 1e-4 * abs(tf))
+
+    if len(succeeded_medians) == 0:
+        if wrong_ops:
+            return "wrong op used"
+        return "never called median"
+
+    if len(succeeded_medians) >= 2:
+        has_first = any(_matches_val(v, m_first) for v in succeeded_medians)
+        has_last = any(_matches_val(v, m_last) for v in succeeded_medians)
+        if has_first and has_last:
+            return "arithmetic slip"
+        return "wrong range used"
+
+    # Exactly 1 succeeded median (e.g., budget exhausted before 2nd median executed)
+    only_v = succeeded_medians[0]
+    if not (_matches_val(only_v, m_first) or _matches_val(only_v, m_last)):
+        return "wrong range used"
+    return "other"
+
+
+def analyze_t4_file(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    model = str(data.get("model") or path.stem)
+    records_by_cond = data.get("records") or {}
+    rows: list[dict[str, Any]] = []
+
+    for ck, clbl in EXACT_AGG_CONDITIONS:
+        recs = [r for r in (records_by_cond.get(ck) or []) if r.get("template") == "T4"]
+        if not recs:
+            continue
+        c_derived = 0
+        c_untraced = 0
+        w_derived = 0
+        w_untraced = 0
+        cause_counts: dict[str, int] = {k: 0 for k in T4_WRONG_CAUSES}
+        derived_wrong_details: list[str] = []
+        other_wrong_details: list[str] = []
+
+        for rec in recs:
+            if rec.get("not_runnable") or (rec.get("api_error") or (rec.get("error") and not rec.get("not_runnable"))):
+                continue
+            sid = f"t4:{ck}:{rec['id']}"
+            ledger = _rebuild_question_ledger(rec, sid)
+            median_vals = [
+                float(ent["numeric_value"])
+                for ent in ledger.list_calls(sid)
+                if ent.get("op") == "median" and ent.get("numeric_value") is not None
+            ]
+            ans_val = _extract_written_number_str(rec)
+            is_correct = bool(rec.get("correct")) and (not bool(rec.get("truncated"))) and (not bool(rec.get("declined")))
+
+            derived_traced = False
+            matched_pair: tuple[float, float] | None = None
+            if ans_val is not None and len(median_vals) >= 2:
+                for j in range(len(median_vals)):
+                    for k in range(len(median_vals)):
+                        if j == k:
+                            continue
+                        if matches_at_claim_precision(ans_val, median_vals[j] - median_vals[k]):
+                            derived_traced = True
+                            matched_pair = (median_vals[j], median_vals[k])
+                            break
+                    if derived_traced:
+                        break
+
+            if is_correct:
+                if derived_traced:
+                    c_derived += 1
+                else:
+                    c_untraced += 1
+            else:
+                cause = _classify_wrong_t4_cause(rec, ans_val, ledger, sid)
+                cause_counts[cause] += 1
+                if derived_traced:
+                    w_derived += 1
+                    derived_wrong_details.append(
+                        f"{rec['id']}: ans={ans_val} == {matched_pair[0]} - {matched_pair[1]} "
+                        f"(gt={rec.get('ground_truth')}, cause={cause})"
+                    )
+                else:
+                    w_untraced += 1
+                    if cause != "truncated or no answer":
+                        other_wrong_details.append(
+                            f"{rec['id']}: ans={ans_val}, gt={rec.get('ground_truth')}, cause={cause}, medians={median_vals}"
+                        )
+
+        rows.append(
+            {
+                "condition_key": ck,
+                "condition_label": clbl,
+                "n": c_derived + c_untraced + w_derived + w_untraced,
+                "correct_derived_traced": c_derived,
+                "correct_untraced": c_untraced,
+                "wrong_derived_traced": w_derived,
+                "wrong_untraced": w_untraced,
+                "causes": cause_counts,
+                "derived_wrong_details": derived_wrong_details,
+                "other_wrong_details": other_wrong_details,
+            }
+        )
+
+    return {"file": path.name, "model": model, "rows": rows}
+
+
+def run_t4_derived_replay(paths: tuple[Path, ...] = DEFAULT_RESULT_FILES) -> str:
+    lines: list[str] = [
+        "### T4-Only Derived-Tracing Replay (`median call j - median call k`)",
+        "",
+        "| Model | Condition | n | Correct & Derived-Traced | Correct & Untraced | Wrong & Derived-Traced | Wrong & Untraced | Wrong Causes (wrong range / wrong op / never called median / trunc or no ans / arith slip / other) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+    ]
+    details: list[str] = []
+    for p in paths:
+        if not p.exists():
+            continue
+        res = analyze_t4_file(p)
+        short_m = res["model"].split("/")[-1]
+        for r in res["rows"]:
+            cs = r["causes"]
+            cause_str = (
+                f"{cs['wrong range used']} / {cs['wrong op used']} / {cs['never called median']} / "
+                f"{cs['truncated or no answer']} / {cs['arithmetic slip']} / {cs['other']}"
+            )
+            lines.append(
+                f"| `{short_m}` | {r['condition_label']} | {r['n']} | "
+                f"{r['correct_derived_traced']} | {r['correct_untraced']} | "
+                f"{r['wrong_derived_traced']} | {r['wrong_untraced']} | {cause_str} |"
+            )
+            for d_item in r["derived_wrong_details"]:
+                details.append(f"[DERIVED-TRACED & WRONG] `{short_m}` {r['condition_label'].split()[0]} {d_item}")
+            for o_item in r["other_wrong_details"]:
+                details.append(f"[NON-TRUNC WRONG] `{short_m}` {r['condition_label'].split()[0]} {o_item}")
+
+    lines.append("")
+    if details:
+        lines.append("Non-truncated wrong T4 cases:")
+        for d_line in details:
+            lines.append(f"- {d_line}")
+        lines.append("")
+    lines.append("Derived-traced and wrong = answers a provenance check would certify even though they are wrong.")
     return "\n".join(lines)
 
 

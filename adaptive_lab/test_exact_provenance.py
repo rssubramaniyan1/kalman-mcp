@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import inspect
 import json
+import subprocess
+import sys
+import types
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -21,69 +24,26 @@ except ImportError:
     from benchmarks import bench_nab, bench_qa
 
 
-def _pre_refactor_reference_exact_aggregate(
-    ts: list[datetime],
-    vals: np.ndarray,
-    rel_path: str,
-    *,
-    op: str,
-    t_start: str | None = None,
-    t_end: str | None = None,
-    threshold: float | None = None,
-) -> dict[str, Any]:
-    """Exact pre-refactor benchmark logic kept as a frozen regression oracle."""
-    op_clean = str(op or "").strip().lower()
-    if op_clean not in exact_ops.EXACT_AGG_OPS:
-        return {"error": f"Unknown op '{op}'. Valid ops: {list(exact_ops.EXACT_AGG_OPS)}."}
-    dt0 = exact_ops.parse_flexible_ts(t_start, is_end=False) if t_start else ts[0]
-    dt1 = exact_ops.parse_flexible_ts(t_end, is_end=True) if t_end else ts[-1]
-    idxs = [i for i, t in enumerate(ts) if dt0 <= t <= dt1]
-    if not idxs:
-        return {
-            "error": (
-                f"No samples between {dt0.strftime(exact_ops.TS_FMT)} and {dt1.strftime(exact_ops.TS_FMT)} "
-                f"(stream covers {ts[0].strftime(exact_ops.TS_FMT)} to {ts[-1].strftime(exact_ops.TS_FMT)})."
-            ),
-            "stream": rel_path,
-            "op": op_clean,
-            "count": 0,
-        }
-    sub_vals = vals[idxs]
-    out: dict[str, Any] = {
-        "stream": rel_path,
-        "op": op_clean,
-        "t_start": ts[idxs[0]].strftime(exact_ops.TS_FMT),
-        "t_end": ts[idxs[-1]].strftime(exact_ops.TS_FMT),
-        "count": len(idxs),
-    }
-    if op_clean == "min":
-        out["result"] = round(float(np.min(sub_vals)), 6)
-    elif op_clean == "max":
-        out["result"] = round(float(np.max(sub_vals)), 6)
-    elif op_clean == "mean":
-        out["result"] = round(float(np.mean(sub_vals)), 6)
-    elif op_clean == "median":
-        out["result"] = round(float(np.median(sub_vals)), 6)
-    elif op_clean == "count":
-        out["result"] = int(len(idxs))
-    elif op_clean in ("count_above", "crossings_above"):
-        if threshold is None:
-            return {"error": f"Op '{op_clean}' requires numeric `threshold`."}
-        thresh_f = float(threshold)
-        out["threshold"] = thresh_f
-        if op_clean == "count_above":
-            out["result"] = int(np.sum(sub_vals > thresh_f))
-        else:
-            out["result"] = int(exact_ops.count_upward_crossings(sub_vals, thresh_f))
-    elif op_clean == "argmax":
-        hi_i = idxs[int(np.argmax(sub_vals))]
-        out["result"] = ts[hi_i].strftime(exact_ops.TS_FMT)
-        out["value"] = round(float(vals[hi_i]), 6)
-    elif op_clean == "argmin":
-        lo_i = idxs[int(np.argmin(sub_vals))]
-        out["result"] = ts[lo_i].strftime(exact_ops.TS_FMT)
-        out["value"] = round(float(vals[lo_i]), 6)
-    return out
+def _load_original_bench_qa_from_git(parent_rev: str = "a232871~1") -> types.ModuleType:
+    """Load the literal pre-refactor `adaptive_lab/benchmarks/bench_qa.py` from git history."""
+    repo_root = Path(__file__).resolve().parents[1]
+    proc = subprocess.run(
+        ["git", "show", f"{parent_rev}:adaptive_lab/benchmarks/bench_qa.py"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    mod = types.ModuleType("bench_qa_pre_refactor")
+    mod.__file__ = str(repo_root / "adaptive_lab" / "benchmarks" / "bench_qa.py")
+    if str(repo_root) not in sys.path:
+        sys.path.insert(0, str(repo_root))
+    sys.modules[mod.__name__] = mod
+    try:
+        exec(compile(proc.stdout, f"{parent_rev}:adaptive_lab/benchmarks/bench_qa.py", "exec"), mod.__dict__)
+    finally:
+        sys.modules.pop(mod.__name__, None)
+    return mod
 
 
 # ---------------------------------------------------------------------------
@@ -92,12 +52,15 @@ def _pre_refactor_reference_exact_aggregate(
 
 
 def test_shared_exact_aggregate_matches_pre_refactor_across_30_plus_cases() -> None:
-    """For >= 30 (stream, op, range) cases from qa_answer_key.json, shared exact_ops matches pre-refactor identically."""
+    """Compare shared `exact_ops.compute_exact_aggregate` against the ORIGINAL `execute_exact_aggregate`
+    loaded directly from `git show a232871~1:adaptive_lab/benchmarks/bench_qa.py` across 45 answer-key cases.
+    """
     nab_dir = Path("/tmp/NAB")
     ak_path = Path(__file__).resolve().parent / "benchmarks" / "qa_answer_key.json"
     if not nab_dir.exists() or not ak_path.exists():
         pytest.skip("Local /tmp/NAB clone or qa_answer_key.json not present.")
 
+    orig_bench_qa = _load_original_bench_qa_from_git("a232871~1")
     all_streams = bench_nab.load_nab_corpus(nab_dir)[0]
     streams_by_rel = {st.rel_path: st for st in all_streams}
     ak = json.loads(ak_path.read_text(encoding="utf-8"))
@@ -130,14 +93,23 @@ def test_shared_exact_aggregate_matches_pre_refactor_across_30_plus_cases() -> N
     selected: list[tuple[str, str, str | None, str | None, float | None]] = []
     for op_name in exact_ops.EXACT_AGG_OPS:
         selected.extend(by_op.get(op_name, [])[:5])
-    assert len(selected) >= 35, f"Expected >=35 cases across all 9 ops, got {len(selected)}"
+    assert len(selected) == 45, f"Expected 45 cases across all 9 ops, got {len(selected)}"
+
+    def _minimal_bundle(mod: types.ModuleType, st: Any) -> dict[str, Any]:
+        # Only `.stream` is accessed by execute_exact_aggregate
+        return {st.rel_path: types.SimpleNamespace(stream=st)}
 
     for rel, op_name, t0, t1, thresh in selected:
         st = streams_by_rel[rel]
-        ref = _pre_refactor_reference_exact_aggregate(
-            st.timestamps, st.values, rel, op=op_name, t_start=t0, t_end=t1, threshold=thresh
+        orig_json = orig_bench_qa.execute_exact_aggregate(
+            _minimal_bundle(orig_bench_qa, st),
+            op=op_name,
+            t_start=t0,
+            t_end=t1,
+            threshold=thresh,
+            stream=rel,
         )
-        shared = exact_ops.compute_exact_aggregate(
+        shared_dict = exact_ops.compute_exact_aggregate(
             st.timestamps,
             st.values,
             stream_name=rel,
@@ -148,8 +120,20 @@ def test_shared_exact_aggregate_matches_pre_refactor_across_30_plus_cases() -> N
             structured_errors=False,
             include_extreme_timestamp=False,
         )
-        assert shared == ref, f"Mismatch on {(rel, op_name, t0, t1, thresh)}: shared={shared} vs ref={ref}"
-        assert json.dumps(shared) == json.dumps(ref)
+        new_bench_json = bench_qa.execute_exact_aggregate(
+            _minimal_bundle(bench_qa, st),
+            op=op_name,
+            t_start=t0,
+            t_end=t1,
+            threshold=thresh,
+            stream=rel,
+        )
+        assert json.dumps(shared_dict) == orig_json, (
+            f"Shared mismatch on {(rel, op_name, t0, t1, thresh)}: shared={shared_dict} vs orig={orig_json}"
+        )
+        assert new_bench_json == orig_json, (
+            f"Refactored bench_qa mismatch on {(rel, op_name, t0, t1, thresh)}: new={new_bench_json} vs orig={orig_json}"
+        )
 
 
 # ---------------------------------------------------------------------------
