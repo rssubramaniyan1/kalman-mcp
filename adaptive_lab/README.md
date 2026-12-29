@@ -6,6 +6,7 @@ An MCP server for exploring time-series streams with an LLM agent, plus the agen
 - **Agent:** `adaptive_lab/agent_lab.py` (reuses the LLM loop from the repo's `agent.py`, connects over MCP)
 - **UI:** Prefab views that open in a browser tab with working buttons
 - **Demo video:** https://youtu.be/7pW5C9XrxW0 (9 min 40 s; script and captions in [`video/`](video/))
+- **Whitepaper:** [The AI got the maths right. It still answered the wrong question.](WHITEPAPER.md) What the benchmark found, written for a non-specialist reader.
 
 ## How it fits together
 
