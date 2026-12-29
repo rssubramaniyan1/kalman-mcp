@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from prefab_ui.actions import AppendState, CallTool, PopState, SendMessage, SetState
@@ -74,11 +74,41 @@ code, pre, .font-mono {
 """.strip()
 
 
+_EPOCH_SEC_MIN = 946684800.0  # 2000-01-01T00:00:00Z
+
+
+def _prepare_adaptive_timeline(
+    timeline: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Attach human-readable `t_label` values (UTC dates when `t` is epoch seconds) without mutating numeric `t`."""
+    if not timeline:
+        return [], None
+    numeric_ts: list[float] = []
+    all_epoch = True
+    for pt in timeline:
+        raw_t = pt.get("t")
+        if isinstance(raw_t, (int, float)) and not isinstance(raw_t, bool) and float(raw_t) >= _EPOCH_SEC_MIN:
+            numeric_ts.append(float(raw_t))
+        else:
+            all_epoch = False
+            break
+
+    if not all_epoch or not numeric_ts:
+        return [{**pt, "t_label": pt.get("t")} for pt in timeline], None
+
+    dts = [datetime.fromtimestamp(ts, tz=timezone.utc) for ts in numeric_ts]
+    same_year = dts[0].year == dts[-1].year
+    fmt = "%m-%d %H:%M" if same_year else "%Y-%m-%d %H:%M"
+    span_str = f"{dts[0].strftime(TS_FMT)} to {dts[-1].strftime(TS_FMT)} UTC"
+    enriched = [{**pt, "t_label": dt.strftime(fmt)} for pt, dt in zip(timeline, dts)]
+    return enriched, span_str
+
+
 def _build_token_gate_series(
     timeline: list[dict[str, Any]],
     surprise_events: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Map every timestamp on the timeline to either Gate-Open (#00ff41 NIS) or Dropped (#334155 flat baseline)."""
+    """Map every timestamp on the timeline to either Gate-Open NIS or Dropped flat baseline."""
     kept_ranges: list[tuple[float, float]] = [
         (float(ev.get("t_start", ev.get("t", -1))), float(ev.get("t_end", ev.get("t", -1))))
         for ev in surprise_events
@@ -91,6 +121,7 @@ def _build_token_gate_series(
         rows.append(
             {
                 "t": pt.get("t", t_val),
+                "t_label": pt.get("t_label", pt.get("t", t_val)),
                 "kept_nis": round(nis_val, 3) if in_kept else 0.0,
                 "dropped_tick": 0.0 if in_kept else 0.25,
             }
@@ -99,10 +130,13 @@ def _build_token_gate_series(
 
 
 def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
-    """Build a 3Blue1Brown dark-mode PrefabApp proving Stage-1 Math Gate + Stage-2 Compact Codec + Overflow."""
+    """Build a dark-mode PrefabApp comparing Vanilla KF vs. Adaptive KF and Two-Stage Token Compression."""
     profile_id = str(profile.get("profile_id", "unnamed_profile"))
     source_url = str(profile.get("source_url", "preset:regime_shift_demo"))
+    source_meta: dict[str, Any] = dict(profile.get("source_meta") or {})
     points = int(profile.get("points", len(profile.get("timeline") or [])))
+    total_samples = int(profile.get("total_samples") or source_meta.get("total_rows") or points)
+    is_truncated = bool(profile.get("truncated", total_samples > points))
     base_q = float(profile.get("base_q", 0.05))
     r = float(profile.get("r", 1.0))
 
@@ -140,7 +174,8 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
     final_r_scale = float(profile.get("final_r_scale", summary.get("final_r_scale", 1.0)))
     error_metric = str(profile.get("error_metric", "ground_truth_rmse"))
 
-    timeline: list[dict[str, Any]] = list(profile.get("timeline") or [])
+    raw_timeline: list[dict[str, Any]] = list(profile.get("timeline") or [])
+    timeline, epoch_span_str = _prepare_adaptive_timeline(raw_timeline)
     surprise_events: list[dict[str, Any]] = list(profile.get("surprise_events") or [])
     overflow_bucket: dict[str, Any] | None = profile.get("overflow_bucket")
     total_surprises = int(summary.get("total_surprises", profile.get("total_surprises", len(surprise_events))))
@@ -197,12 +232,49 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
         if improvement_pct >= 0
         else f"{abs(improvement_pct):.1f}% higher error"
     )
+    if improvement_pct > 0:
+        trajectory_caption = (
+            f"Measured causal RMSE is {improvement_pct:.1f}% lower for Adaptive KF ({adaptive_rmse:.3f}) "
+            f"than static-Q Vanilla KF ({vanilla_rmse:.3f}) on this window."
+        )
+    elif improvement_pct < 0:
+        trajectory_caption = (
+            f"Measured causal RMSE is {abs(improvement_pct):.1f}% higher for Adaptive KF ({adaptive_rmse:.3f}) "
+            f"than static-Q Vanilla KF ({vanilla_rmse:.3f}) on this window."
+        )
+    else:
+        trajectory_caption = (
+            f"Measured causal RMSE matches static-Q Vanilla KF ({adaptive_rmse:.3f} vs {vanilla_rmse:.3f}) on this window."
+        )
+    if filter_mode == "classifier" and abs(adaptive_lag1_rmse - adaptive_rmse) > 1e-6:
+        trajectory_caption += (
+            f" Lag-1 confirmed RMSE: {adaptive_lag1_rmse:.3f} ({lag1_improvement_pct:+.1f}% vs Vanilla)."
+        )
+
+    sample_badge_label = (
+        f"{points:,} of {total_samples:,} samples"
+        if is_truncated and total_samples > points
+        else f"{points:,} samples"
+    )
     thresh_note = (
         f"effective_nis_threshold={eff_nis_threshold} (budget_applied=True)"
         if budget_applied
         else f"effective_nis_threshold={eff_nis_threshold}"
     )
     card_cls = "pf-card bg-[#111318] border border-[#334155] text-slate-100"
+
+    subtitle_parts = [
+        f"source={source_url}",
+        f"mode={filter_mode}",
+        f"base_q={base_q}",
+        f"r={r}",
+        thresh_note,
+        f"metric={error_metric}",
+    ]
+    if epoch_span_str:
+        subtitle_parts.append(f"window={epoch_span_str}")
+    if is_truncated and total_samples > points:
+        subtitle_parts.append(f"showing last {points:,} of {total_samples:,} samples")
 
     with Column(gap=4, css_class="bg-[#0A0A0A] text-slate-100 p-4") as view:
         # Header banner
@@ -214,11 +286,8 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                     if budget_applied:
                         Badge(f"Budget Active · NIS>{eff_nis_threshold}", variant="info")
                     Badge(f"regime: {regime_status}", variant="outline")
-                    Badge(f"{points} samples", variant="secondary")
-            Muted(
-                f"source={source_url}  |  mode={filter_mode}  |  base_q={base_q}  |  r={r}  |  {thresh_note}  |  metric={error_metric}",
-                code=True,
-            )
+                    Badge(sample_badge_label, variant="secondary")
+            Muted("  |  ".join(subtitle_parts), code=True)
 
         # 1. Top KPI Row (Monospace High-Contrast Dark Cards)
         with Row(gap=4):
@@ -234,7 +303,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                                 code=True,
                             )
                         else:
-                            Muted("Adaptive (#00ff41) vs Vanilla (#f59e0b)")
+                            Muted("Adaptive KF vs Vanilla KF")
                         Badge(rmse_badge_label, variant=rmse_badge_variant)
 
             with Card(css_class=card_cls):
@@ -268,15 +337,13 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                             status_lbl, status_var = "Calm Regime", "secondary"
                         Badge(status_lbl, variant=status_var)
 
-        # 2. Main LineChart: Raw (#334155) vs Vanilla KF (#f59e0b) vs NIS-Adaptive KF (#00ff41)
+        # 2. Main LineChart: Raw vs Vanilla KF vs NIS-Adaptive KF
         with Card(css_class=card_cls):
             with CardHeader():
-                CardTitle("Signal Trajectory: Vanilla KF (#f59e0b) vs. NIS-Adaptive KF (#00ff41)")
+                CardTitle("Signal Trajectory: Vanilla KF vs. NIS-Adaptive KF")
             with CardContent():
                 with Column(gap=2):
-                    Muted(
-                        "Static-Q Vanilla KF lags during sudden regime shifts; NIS-Adaptive KF opens Q on high surprise and settles back when calm."
-                    )
+                    Muted(trajectory_caption)
                     LineChart(
                         data=timeline,
                         series=[
@@ -284,24 +351,23 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                             ChartSeries(data_key="vanilla", label="Vanilla KF (static Q)", color="#f59e0b"),
                             ChartSeries(data_key="adaptive", label="NIS-Adaptive KF", color="#00ff41"),
                         ],
-                        x_axis="t",
-                        x_axis_label="Time Step (t)",
+                        x_axis="t_label",
                         y_axis_label="Signal Value",
-                        height=280,
+                        height=260,
                         show_dots=False,
                         show_legend=True,
                         show_grid=True,
                     )
 
-        # 3. Token Gate Strip BarChart aligned on the exact same t axis
+        # 3. Token Gate Strip BarChart aligned on the exact same time axis
         with Card(css_class=card_cls):
             with CardHeader():
-                CardTitle("Token Gate Strip: Kept Surprise Moments (#00ff41) vs. Dropped Locally (#334155)")
+                CardTitle("Token Gate Strip: Kept Surprise Moments vs. Dropped Locally")
             with CardContent():
                 with Column(gap=2):
                     Muted(
                         f"Only timestamps inside the top {returned_surprises}/{total_surprises} debounced windows "
-                        f"(NIS > {eff_nis_threshold}) open the gate to the LLM; all dim baseline ticks cost 0 tokens."
+                        f"(NIS > {eff_nis_threshold}) open the gate to the LLM; all baseline ticks cost 0 tokens."
                     )
                     BarChart(
                         data=gate_series,
@@ -317,8 +383,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                                 color="#334155",
                             ),
                         ],
-                        x_axis="t",
-                        x_axis_label="Time Step (t)",
+                        x_axis="t_label",
                         y_axis_label="Gate NIS",
                         height=155,
                         stacked=True,
@@ -334,7 +399,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
             with CardContent():
                 with Column(gap=2):
                     Muted(
-                        "q_scale holds near 1× during calm stretches, surges during shocks/storms, and decays back down once settled."
+                        f"q_scale peaked at {peak_q_scale:.1f}× and ended at {final_q_scale:.1f}× across this window."
                     )
                     BarChart(
                         data=timeline,
@@ -345,16 +410,15 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                                 color="#00ff41",
                             )
                         ],
-                        x_axis="t",
-                        x_axis_label="Time Step (t)",
+                        x_axis="t_label",
                         y_axis_label="q_scale (×)",
                         height=145,
                         bar_radius=2,
-                        show_legend=True,
+                        show_legend=False,
                         show_grid=True,
                     )
 
-        # 5. Three-Tier Payload Mass Ratio Bar: Raw (#334155) -> JSON Packet (#00ff41) -> Compact Codec (#38bdf8)
+        # 5. Three-Tier Payload Mass Ratio Bar: Raw -> JSON Packet -> Compact Codec
         with Card(css_class=card_cls):
             with CardHeader():
                 CardTitle(
@@ -364,7 +428,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                 with Column(gap=2):
                     Muted(
                         f"Stage 1 (NIS Math Gate) saves {tokens_saved_pct:.1f}% vs JSON; "
-                        f"Stage 2 (Compact Tuple Codec, #38bdf8) trims an extra {codec_extra_pct:.1f}% "
+                        f"Stage 2 (Compact Tuple Codec) trims an extra {codec_extra_pct:.1f}% "
                         f"({compact_saved_pct:.1f}% vs JSON · {saved_vs_csv_pct:.1f}% vs compact CSV {csv_raw_tokens:,} tok)."
                     )
                     BarChart(

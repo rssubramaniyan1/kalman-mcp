@@ -114,19 +114,67 @@ def _cache_full_benchmark(full_result: dict[str, Any]) -> str:
     return bm_id
 
 
-def _hydrate_payload_with_cached_timeline(payload: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Attach server-side cached timeline ONLY on an explicit benchmark_id match."""
-    if not isinstance(payload, dict) or "timeline" in payload:
-        return payload
-    bm_id = payload.get("benchmark_id")
+def _hydrate_payload_with_cached_timeline(
+    payload: dict[str, Any] | None,
+    benchmark_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Hydrate a profile payload from `_BENCHMARK_CACHE` ONLY on an explicit `benchmark_id` match.
+
+    Merges the full cached benchmark (metrics, `token_compression`, `stream_summary`,
+    `surprise_events`, `overflow_bucket`, `compact_packet`, `source_meta`, `timeline`,
+    `total_samples`, `truncated`) as the base and overlays any explicit caller `payload`
+    fields on top, so callers can save by `benchmark_id` reference without re-sending
+    the benchmark dict or accidentally dropping `token_compression`.
+    """
+    bm_id = (
+        str(benchmark_id).strip()
+        if benchmark_id
+        else (str(payload.get("benchmark_id")).strip() if isinstance(payload, dict) and payload.get("benchmark_id") else "")
+    )
     if not bm_id:
         return payload
-    key = str(bm_id)
-    cached = _BENCHMARK_CACHE.get(key)
+    cached = _BENCHMARK_CACHE.get(bm_id)
     if cached is not None and isinstance(cached.get("timeline"), list):
-        _BENCHMARK_CACHE.move_to_end(key)
-        return {**payload, "timeline": cached["timeline"]}
+        _BENCHMARK_CACHE.move_to_end(bm_id)
+        if isinstance(payload, dict):
+            return {**cached, **payload, "benchmark_id": bm_id}
+        return {**cached, "benchmark_id": bm_id}
     return payload
+
+
+def _build_profile_receipt(
+    *,
+    action: str,
+    profile_id: str,
+    record: dict[str, Any],
+    warning: str | None = None,
+) -> dict[str, Any]:
+    """Build a compact (<600 byte) receipt for profile create/update responses."""
+    points = record.get("points")
+    total_samples = record.get("total_samples", points)
+    receipt: dict[str, Any] = {
+        "ok": True,
+        "action": action,
+        "profile_id": profile_id,
+    }
+    for key in (
+        "benchmark_id",
+        "filter_mode",
+        "vanilla_rmse",
+        "adaptive_rmse",
+        "rmse_improvement_pct",
+    ):
+        if record.get(key) is not None:
+            receipt[key] = record[key]
+    if points is not None:
+        receipt["points"] = points
+        if total_samples is not None and total_samples != points:
+            receipt["total_samples"] = total_samples
+            receipt["truncated"] = True
+    receipt["timeline_attached"] = isinstance(record.get("timeline"), list) and len(record["timeline"]) > 0
+    if warning:
+        receipt["warning"] = warning
+    return receipt
 
 
 @mcp.tool()
@@ -185,6 +233,14 @@ def fetch_and_benchmark_stream(
         )
 
     full_result["source_meta"] = source_meta
+    total_samples = int(source_meta.get("total_rows", len(series)))
+    is_truncated = bool(source_meta.get("truncated", total_samples > len(series)))
+    full_result["total_samples"] = total_samples
+    full_result["truncated"] = is_truncated
+    if is_truncated:
+        full_result["sample_window_note"] = (
+            f"Showing last {len(series):,} of {total_samples:,} samples (capped by max_points={max_points})."
+        )
     bm_id = _cache_full_benchmark(full_result)
     full_result["benchmark_id"] = bm_id
 
@@ -205,23 +261,45 @@ def manage_filter_profiles(
     action: str,
     profile_id: str,
     payload: dict[str, Any] | None = None,
+    benchmark_id: str | None = None,
     t_start: float | None = None,
     t_end: float | None = None,
+    include_series: bool = False,
 ) -> dict[str, Any] | str:
     """Local JSON CRUD store (`adaptive_lab/profiles.json`) for calibrated filter profiles.
 
     Actions: 'create', 'read', 'update', 'delete', 'list', 'inspect_window' (read-only zoom
     into raw timeline points between `t_start` and `t_end` for any surprise or overflow range).
+
+    Save by reference: for 'create' or 'update', pass `benchmark_id` from
+    `fetch_and_benchmark_stream` instead of copying the benchmark dict into `payload` —
+    the server attaches all cached metrics, token figures, and the timeline automatically
+    and returns a short receipt (<600 bytes). For 'read', returns a compact summary by
+    default; pass `include_series=True` only if the raw timeline array is needed.
+
     Write permissions are enforced strictly by server-side role (`ADAPTIVE_LAB_ROLE` / `--role`,
     default `reader`) and cannot be overridden via tool arguments.
     """
-    hydrated = (
-        _hydrate_payload_with_cached_timeline(payload)
-        if (action or "").strip().lower() in ("create", "update")
-        else payload
-    )
+    act_norm = (action or "").strip().lower()
     server_role = get_server_role()
     is_writer = server_role == "writer"
+
+    # If creating/updating strictly by benchmark_id reference (no payload), verify the ref exists
+    # after permission check (let reader guard fire first if unauthorized).
+    hydrated = payload
+    if act_norm in ("create", "update"):
+        hydrated = _hydrate_payload_with_cached_timeline(payload, benchmark_id=benchmark_id)
+        if (
+            is_writer
+            and benchmark_id
+            and (hydrated is None or not isinstance(hydrated, dict))
+        ):
+            return (
+                f"BENCHMARK_NOT_FOUND: benchmark_id '{benchmark_id}' is not in the server cache "
+                f"(cached: {list(_BENCHMARK_CACHE.keys())}). "
+                f"Next step: Re-run fetch_and_benchmark_stream to obtain a fresh benchmark_id, then retry."
+            )
+
     result = manage_profile(
         action=action,
         profile_id=profile_id,
@@ -232,27 +310,48 @@ def manage_filter_profiles(
         t_end=t_end,
     )
 
-    # Tell the caller at save time when the stored profile has no timeline, instead of
-    # letting render_adaptive_dashboard / inspect_window fail on it later.
-    if (
-        isinstance(result, dict)
-        and result.get("ok")
-        and result.get("action") in ("create", "update")
-        and not isinstance((result.get("profile") or {}).get("timeline"), list)
-    ):
-        bm_id = payload.get("benchmark_id") if isinstance(payload, dict) else None
-        cause = (
-            f"benchmark_id '{bm_id}' is no longer in the server cache (max {MAX_CACHE_ENTRIES} runs, "
-            f"cleared on restart)"
-            if bm_id
-            else "payload has no benchmark_id"
+    if not isinstance(result, dict) or not result.get("ok"):
+        return result
+
+    # Compact summary on read by default; attach series only when include_series=True
+    if result.get("action") == "read":
+        stored_prof = result.get("profile") or {}
+        has_tl = isinstance(stored_prof.get("timeline"), list) and len(stored_prof["timeline"]) > 0
+        if include_series:
+            return {**result, "timeline_attached": has_tl}
+        summary_prof = {
+            k: v for k, v in stored_prof.items() if k not in ("timeline", "compressed_packet")
+        }
+        return {
+            "ok": True,
+            "action": "read",
+            "profile_id": result["profile_id"],
+            "timeline_attached": has_tl,
+            "profile": summary_prof,
+        }
+
+    # Short receipt (<600 bytes) for create and update, with warning if timeline is absent
+    if result.get("action") in ("create", "update"):
+        saved_rec = result.get("profile") or {}
+        warning: str | None = None
+        if not isinstance(saved_rec.get("timeline"), list):
+            bm_ref = benchmark_id or (payload.get("benchmark_id") if isinstance(payload, dict) else None)
+            cause = (
+                f"benchmark_id '{bm_ref}' evicted/missing from cache"
+                if bm_ref
+                else "no benchmark_id provided"
+            )
+            warning = (
+                f"No timeline attached ({cause}). Next step: Re-run fetch_and_benchmark_stream "
+                f"and update '{profile_id}' with its benchmark_id."
+            )
+        return _build_profile_receipt(
+            action=str(result["action"]),
+            profile_id=str(result["profile_id"]),
+            record=saved_rec,
+            warning=warning,
         )
-        result["warning"] = (
-            f"No timeline attached — missing or evicted benchmark_id ({cause}). The profile was saved, "
-            f"but inspect_window will return INVALID_PROFILE and render_adaptive_dashboard will show "
-            f"empty charts. Next step: Re-run fetch_and_benchmark_stream and update '{profile_id}' "
-            f"with the new result including its benchmark_id (or pass include_series=True)."
-        )
+
     return result
 
 

@@ -882,27 +882,35 @@ def test_save_without_timeline_returns_warning(
     assert isinstance(run, dict)
 
     monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
-    # Hydrated save: timeline attached, no warning
+    # Hydrated save: timeline attached, short receipt (<600 bytes), no warning
     ok = server.manage_filter_profiles(action="create", profile_id="with_tl", payload=run)
     assert isinstance(ok, dict) and ok["ok"] is True
     assert "warning" not in ok
-    assert len(ok["profile"]["timeline"]) == run["points"]
+    assert ok["timeline_attached"] is True
+    assert len(json.dumps(ok).encode("utf-8")) < 600
+    full_read = server.manage_filter_profiles(action="read", profile_id="with_tl", include_series=True)
+    assert isinstance(full_read, dict) and len(full_read["profile"]["timeline"]) == run["points"]
 
-    # Missing benchmark_id: saved, but warned
+    # Missing benchmark_id: saved, but warned (receipt still compact)
     no_id = {k: v for k, v in run.items() if k != "benchmark_id"}
     warned = server.manage_filter_profiles(action="create", profile_id="no_id", payload=no_id)
     assert isinstance(warned, dict) and warned["ok"] is True
+    assert warned["timeline_attached"] is False
     assert warned["warning"].startswith("No timeline attached")
     assert "Next step:" in warned["warning"]
+    assert len(json.dumps(warned).encode("utf-8")) < 600
 
     # Evicted benchmark_id: saved, but warned with the id named
     server._BENCHMARK_CACHE.pop(run["benchmark_id"], None)
     evicted = server.manage_filter_profiles(action="create", profile_id="evicted", payload=run)
     assert isinstance(evicted, dict) and run["benchmark_id"] in evicted["warning"]
+    assert len(json.dumps(evicted).encode("utf-8")) < 600
 
     # Updating a profile that already holds a timeline must not warn
     upd = server.manage_filter_profiles(action="update", profile_id="with_tl", payload={"note": "x"})
     assert isinstance(upd, dict) and "warning" not in upd
+    assert upd["timeline_attached"] is True
+    assert len(json.dumps(upd).encode("utf-8")) < 600
 
     # Refused writes in reader mode are returned unchanged (string), with no warning attached
     monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")

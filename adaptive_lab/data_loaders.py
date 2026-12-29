@@ -532,25 +532,29 @@ def load_time_series(
     if max_points < 5:
         raise _fetch_error("max_points must be >= 5.")
 
+    def _finalize_preset(pts: list[dict[str, float]]) -> tuple[list[dict[str, float]], dict[str, Any]]:
+        total_rows = len(pts)
+        meta: dict[str, Any] = {"format": "preset", "value_col": "value", "rows_dropped": 0}
+        if total_rows > max_points:
+            pts = pts[-max_points:]
+            meta["total_rows"] = total_rows
+            meta["truncated"] = True
+        return pts, meta
+
     if src == PRESET_REGIME_SHIFT:
-        pts = generate_regime_shift_demo()
-        return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
+        return _finalize_preset(generate_regime_shift_demo())
 
     if src == PRESET_BOSS_FIGHT:
-        pts = generate_boss_fight_demo()
-        return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
+        return _finalize_preset(generate_boss_fight_demo())
 
     if src == PRESET_HETEROSCEDASTIC_STORM:
-        pts = generate_heteroscedastic_storm_demo()
-        return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
+        return _finalize_preset(generate_heteroscedastic_storm_demo())
 
     if src == PRESET_EVENT_STORM:
-        pts = generate_event_storm_demo()
-        return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
+        return _finalize_preset(generate_event_storm_demo())
 
     if src == PRESET_STORM_EMBEDDED_SHIFT:
-        pts = generate_storm_with_embedded_shift_demo()
-        return pts[-max_points:], {"format": "preset", "value_col": "value", "rows_dropped": 0}
+        return _finalize_preset(generate_storm_with_embedded_shift_demo())
 
     parsed = urllib.parse.urlparse(src)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
@@ -588,8 +592,10 @@ def load_time_series(
         is_erddap = "erddap" in src_lower
         points, meta = _parse_csv_stream(stripped, is_erddap_url=is_erddap, value_col=value_col)
 
-    # Down-slice to the most recent max_points after ascending sort
-    if len(points) > max_points:
+    # Down-slice to the most recent max_points after ascending sort, recording truncation honestly
+    total_rows = len(points)
+    if total_rows > max_points:
         points = points[-max_points:]
+        meta = {**meta, "total_rows": total_rows, "truncated": True}
 
     return points, meta

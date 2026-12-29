@@ -418,3 +418,267 @@ def test_managed_mcp_server_process_streamable_http_enforces_cli_role_and_proxie
 
     asyncio.run(_run())
 
+
+def test_save_by_benchmark_id_short_receipt_compact_read_and_nonzero_token_panel(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fixes 1, 2, 3: save by benchmark_id needs no payload, returns <600B receipt, read omits series by default, dashboard shows real tokens."""
+    temp_store = tmp_path / "profiles.json"
+    monkeypatch.setattr(storage, "DEFAULT_PROFILES_PATH", temp_store)
+    monkeypatch.setattr(server, "_SERVER_ROLE_OVERRIDE", None)
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
+
+    bench = server.fetch_and_benchmark_stream(source_url="preset:boss_fight_demo")
+    assert isinstance(bench, dict)
+    bm_id = bench["benchmark_id"]
+    tc = bench["token_compression"]
+    assert tc["raw_tokens_est"] > 0 and tc["compressed_tokens_est"] > 0 and tc["compact_tokens_est"] > 0
+
+    # 1. Create purely by benchmark_id reference (no payload dict supplied by caller!)
+    receipt = server.manage_filter_profiles(
+        action="create",
+        profile_id="ref_saved_01",
+        benchmark_id=bm_id,
+    )
+    assert isinstance(receipt, dict) and receipt["ok"] is True
+    assert receipt["action"] == "create"
+    assert receipt["profile_id"] == "ref_saved_01"
+    assert receipt["benchmark_id"] == bm_id
+    assert receipt["timeline_attached"] is True
+    assert "profile" not in receipt
+    assert len(json.dumps(receipt).encode("utf-8")) < 600
+
+    # 2. Read returns compact summary by default (no timeline), and full series only with include_series=True
+    r_compact = server.manage_filter_profiles(action="read", profile_id="ref_saved_01")
+    assert isinstance(r_compact, dict) and r_compact["ok"] is True
+    assert r_compact["timeline_attached"] is True
+    assert "timeline" not in r_compact["profile"]
+
+    r_full = server.manage_filter_profiles(action="read", profile_id="ref_saved_01", include_series=True)
+    assert isinstance(r_full, dict) and isinstance(r_full["profile"]["timeline"], list)
+    assert len(r_full["profile"]["timeline"]) == bench["points"]
+
+    # Update & delete receipts are also < 600 bytes
+    upd = server.manage_filter_profiles(action="update", profile_id="ref_saved_01", benchmark_id=bm_id)
+    assert isinstance(upd, dict) and len(json.dumps(upd).encode("utf-8")) < 600
+
+    # 3. Dashboard for ref-saved profile shows real non-zero raw -> JSON -> compact tokens (NOT 0 -> 0 -> 0)
+    dash = server.render_adaptive_dashboard("ref_saved_01")
+    blob = json.dumps(dash.to_json(), ensure_ascii=False)
+    assert "0 → 0 → 0" not in blob
+    expected_tok_str = f"{tc['raw_tokens_est']:,} → {tc['compressed_tokens_est']:,} → {tc['compact_tokens_est']:,} tok"
+    assert expected_tok_str in blob
+
+    deleted = server.manage_filter_profiles(action="delete", profile_id="ref_saved_01")
+    assert isinstance(deleted, dict) and deleted["deleted"] is True
+    assert len(json.dumps(deleted).encode("utf-8")) < 600
+
+
+def test_truncation_reporting_conditional_caption_epoch_dates_and_no_hex_in_headings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fixes 4, 5, 6, 7: N of M samples when truncated, caption reflects measured RMSE, epoch dates formatted, no hex codes in headings."""
+    temp_store = tmp_path / "profiles.json"
+    monkeypatch.setattr(storage, "DEFAULT_PROFILES_PATH", temp_store)
+    monkeypatch.setattr(server, "_SERVER_ROLE_OVERRIDE", None)
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "writer")
+
+    # Build a synthetic 450-row epoch-timestamp CSV so max_points=300 truncates 450 -> 300
+    rows = ["timestamp,value"]
+    from datetime import datetime, timedelta, timezone
+
+    t0 = datetime(2015, 9, 1, 11, 30, 0, tzinfo=timezone.utc)
+    for i in range(450):
+        ts_str = (t0 + timedelta(minutes=5 * i)).strftime("%Y-%m-%d %H:%M:%S")
+        val = 10.0 + (2.5 if i % 2 == 0 else -2.5)
+        rows.append(f"{ts_str},{val}")
+    csv_body = "\n".join(rows)
+
+    class _FakeResp:
+        headers = {"Content-Type": "text/csv"}
+
+        def read(self) -> bytes:
+            return csv_body.encode("utf-8")
+
+        def __enter__(self) -> "_FakeResp":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    with patch("urllib.request.urlopen", return_value=_FakeResp()):
+        bench = server.fetch_and_benchmark_stream(
+            source_url="https://example.invalid/occupancy_450.csv",
+            max_points=300,
+        )
+
+    assert isinstance(bench, dict)
+    assert bench["points"] == 300
+    assert bench["total_samples"] == 450
+    assert bench["truncated"] is True
+    assert "300 of 450" in bench["sample_window_note"]
+
+    server.manage_filter_profiles(action="create", profile_id="trunc_prof", benchmark_id=bench["benchmark_id"])
+    dash_wire = server.render_adaptive_dashboard("trunc_prof").to_json()
+    blob = json.dumps(dash_wire)
+
+    # Fix 4: "300 of 450 samples" shown on dashboard
+    assert "300 of 450 samples" in blob
+
+    # Fix 6: epoch seconds formatted as readable dates on chart axis (not raw 1441... floats)
+    assert "09-02 " in blob or "09-01 " in blob
+    assert '"xAxis": "t_label"' in blob
+
+    # Fix 7: no hex colour codes like (#f59e0b), (#00ff41), (#334155), #38bdf8 in visible text/titles
+    from adaptive_lab import test_claims_ledger_ui as ui_test
+
+    visible: list[str] = []
+    ui_test._extract_visible_texts(dash_wire.get("view"), visible)
+    for txt in visible:
+        assert "#f59e0b" not in txt.lower()
+        assert "#00ff41" not in txt.lower()
+        assert "#334155" not in txt.lower()
+        assert "#38bdf8" not in txt.lower()
+
+    # Fix 5: Caption follows measured RMSE honestly — test both worse (<0%) and better (>0%)
+    worse_prof = {
+        **server.manage_filter_profiles(action="read", profile_id="trunc_prof", include_series=True)["profile"],
+        "vanilla_rmse": 3.756,
+        "adaptive_rmse": 4.139,
+        "rmse_improvement_pct": -10.2,
+    }
+    vis_worse: list[str] = []
+    ui_test._extract_visible_texts(
+        server.build_adaptive_comparison_ui(worse_prof).to_json().get("view"),
+        vis_worse,
+    )
+    joined_worse = "\n".join(vis_worse)
+    assert "10.2% higher for Adaptive KF" in joined_worse
+    assert "lags during sudden regime shifts" not in joined_worse
+
+    better_prof = {
+        **worse_prof,
+        "vanilla_rmse": 5.0,
+        "adaptive_rmse": 3.0,
+        "rmse_improvement_pct": 40.0,
+    }
+    vis_better: list[str] = []
+    ui_test._extract_visible_texts(
+        server.build_adaptive_comparison_ui(better_prof).to_json().get("view"),
+        vis_better,
+    )
+    assert "40.0% lower for Adaptive KF" in "\n".join(vis_better)
+
+
+def test_agent_trace_classifies_refused_and_errors_and_hides_browser_token(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fix 8: trace prints REFUSED:PERMISSION_DENIED and ERROR:UNKNOWN_STREAM (never 'ok') and omits per-run token in browser printout."""
+    # Direct unit checks for _classify_tool_outcome & _strip_token_from_url
+    assert (
+        agent_lab._classify_tool_outcome(
+            {"result": "PERMISSION_DENIED: Server is running in reader mode..."},
+            is_error=False,
+            ui_url=None,
+        )
+        == "REFUSED:PERMISSION_DENIED"
+    )
+    assert (
+        agent_lab._classify_tool_outcome(
+            {"error": "UNKNOWN_STREAM", "suggestions": ["realTraffic/occupancy_t4013.csv"]},
+            is_error=False,
+            ui_url=None,
+        )
+        == "ERROR:UNKNOWN_STREAM"
+    )
+    assert (
+        agent_lab._strip_token_from_url("http://127.0.0.1:41234/open?id=abc123&token=SUPER_SECRET_TOK")
+        == "http://127.0.0.1:41234/open?id=abc123"
+    )
+
+    # End-to-end stdout check through run_agent_session with mocked LLM triggering PERMISSION_DENIED + UI open
+    temp_store = tmp_path / "profiles.json"
+    temp_store.write_text(json.dumps({"p1": {"profile_id": "p1", "base_q": 0.05}}), encoding="utf-8")
+    monkeypatch.setattr(storage, "DEFAULT_PROFILES_PATH", temp_store)
+    monkeypatch.setattr(server, "_SERVER_ROLE_OVERRIDE", None)
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
+    monkeypatch.setenv("LLM_API_KEY", "fw_FAKE_KEY_TRACE_888")
+    monkeypatch.setenv("LLM_BASE_URL", "https://mock-llm.local/v1")
+    monkeypatch.setenv("LLM_MODEL", "mock-deepseek")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+
+    turn = {"n": 0}
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        turn["n"] += 1
+        if turn["n"] == 1:
+            msg = {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "manage_filter_profiles",
+                            "arguments": json.dumps({"action": "delete", "profile_id": "p1"}),
+                        },
+                    },
+                    {
+                        "id": "c2",
+                        "type": "function",
+                        "function": {
+                            "name": "render_adaptive_dashboard",
+                            "arguments": json.dumps({"profile_id": "p1"}),
+                        },
+                    },
+                ],
+            }
+        else:
+            msg = {"role": "assistant", "content": "Delete was refused; dashboard opened."}
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": msg}], "usage": {"prompt_tokens": 50, "completion_tokens": 10, "total_tokens": 60}},
+        )
+
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(_mock_handler)
+
+    def _patched_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = transport
+        return real_async_client(*args, **kwargs)
+
+    stub_host = agent_lab.LoopbackAppHost(
+        mcp_url="http://127.0.0.1:9/mcp",
+        app_bridge_js="export {};",
+        import_map_tag="",
+    )
+
+    async def _run() -> dict[str, Any]:
+        async with Client(server.mcp) as client:
+            with (
+                patch.object(agent_lab.httpx, "AsyncClient", side_effect=_patched_client),
+                patch.object(agent_lab.webbrowser, "open", return_value=True),
+            ):
+                return await agent_lab.run_agent_session(
+                    prompt="Delete p1 and open dashboard",
+                    role="reader",
+                    log_dir=tmp_path / "logs",
+                    open_browser=True,
+                    mcp_client_override=client,
+                    app_host_override=stub_host,
+                )
+
+    asyncio.run(_run())
+    captured = capsys.readouterr().out
+    assert "-> REFUSED:PERMISSION_DENIED" in captured
+    assert "-> UI-OPENED" in captured
+    assert "browser tab opened" in captured
+    assert stub_host.token not in captured
+    assert "token=" not in captured
+
+

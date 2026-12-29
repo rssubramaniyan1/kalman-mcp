@@ -94,7 +94,7 @@ Tool rules:
 - Use only the connected MCP tools; never invent numbers, URLs, or stream names.
 - For fetching & benchmarking internet CSV/JSON/NDBC/ERDDAP/USGS telemetry (or presets), call `fetch_and_benchmark_stream`.
 - To save, read, update, delete, or list calibrated filter profiles in `profiles.json`, call `manage_filter_profiles`.
-  - When saving a benchmark result as a profile, pass the full benchmark result object (including its `benchmark_id`) as `payload` so the server attaches the cached timeline automatically.
+  - When saving a benchmark result as a profile, pass `benchmark_id` from `fetch_and_benchmark_stream` directly (`manage_filter_profiles(action="create", profile_id="...", benchmark_id="bm_001")`) — do NOT copy the benchmark dict into `payload`; the server attaches all cached metrics, token figures, and the timeline automatically.
   - Write actions (`create`, `update`, `delete`) are enforced by server-side role (`reader` vs `writer`). If a write returns `PERMISSION_DENIED:`, do NOT retry or invent workarounds; clearly report the refusal and the exact next step required.
 - To show a saved profile's Adaptive vs. Vanilla dashboard, call `render_adaptive_dashboard(profile_id=...)`.
 - For exact queries or visual inspection on local NAB streams, use `list_streams`, `exact_aggregate`, `verify_answer`, `render_investigation_board`, or `render_claims_ledger`.
@@ -535,6 +535,42 @@ def _extract_usage_counts(resp_json: dict[str, Any]) -> dict[str, int]:
     }
 
 
+_ERROR_PREFIX_RE = re.compile(r"^([A-Z][A-Z0-9_]{2,}):")
+
+
+def _classify_tool_outcome(tool_payload: Any, *, is_error: bool, ui_url: str | None) -> str:
+    """Derive honest terminal trace status (`REFUSED:<code>`, `ERROR:<code>`, `UI-OPENED`, or `ok`)."""
+    unwrapped = (
+        tool_payload["result"]
+        if isinstance(tool_payload, dict) and set(tool_payload.keys()) == {"result"}
+        else tool_payload
+    )
+    if isinstance(unwrapped, dict) and unwrapped.get("error"):
+        code = str(unwrapped["error"]).strip().upper()
+        return f"REFUSED:{code}" if code == "PERMISSION_DENIED" else f"ERROR:{code}"
+    if isinstance(unwrapped, str):
+        m = _ERROR_PREFIX_RE.match(unwrapped.strip())
+        if m:
+            code = m.group(1)
+            return f"REFUSED:{code}" if code == "PERMISSION_DENIED" else f"ERROR:{code}"
+    if is_error:
+        return "ERROR:TOOL_ERROR"
+    if ui_url:
+        return "UI-OPENED"
+    return "ok"
+
+
+def _strip_token_from_url(url: str) -> str:
+    """Return a displayable localhost URL with the per-run `token` query parameter removed."""
+    parts = urlsplit(url)
+    kept_pairs = [
+        p for p in parts.query.split("&") if p and not p.lower().startswith("token=")
+    ]
+    query = "&".join(kept_pairs)
+    base = f"{parts.scheme}://{parts.netloc}{parts.path}"
+    return f"{base}?{query}" if query else base
+
+
 def _compact_args_str(args: dict[str, Any], *, max_len: int = 90) -> str:
     parts: list[str] = []
     for k, v in args.items():
@@ -758,6 +794,11 @@ async def run_agent_session(
 
                         preview_src = json.dumps(payload_for_llm, ensure_ascii=False, default=str)
                         result_preview = preview_src[:500]
+                        status_tag = _classify_tool_outcome(
+                            tool_payload,
+                            is_error=is_error,
+                            ui_url=ui_url,
+                        )
                         call_idx = len(tool_trace) + 1
                         trace_entry = {
                             "step": step_num,
@@ -765,6 +806,7 @@ async def run_agent_session(
                             "tool": tool_name,
                             "arguments": parsed_args,
                             "is_error": is_error,
+                            "outcome": status_tag,
                             "result_bytes": result_bytes,
                             "result_preview": result_preview,
                             "ui_opened": bool(ui_url),
@@ -774,19 +816,20 @@ async def run_agent_session(
                             "tool_call",
                             {
                                 **trace_entry,
-                                "ui_opened_url": ui_url,
+                                "ui_opened_url": _strip_token_from_url(ui_url) if ui_url else None,
                             },
                         )
 
-                        # Compact live 1-line terminal trace per tool call
-                        status_tag = "ERROR" if is_error else ("UI-OPENED" if ui_url else "ok")
+                        # Compact live 1-line terminal trace per tool call (never prints per-run token)
                         print(
                             f"[tool {call_idx}] {tool_name}({_compact_args_str(parsed_args)}) "
                             f"-> {status_tag} ({result_bytes:,} bytes)",
                             flush=True,
                         )
                         if ui_url:
-                            print(f"  -> Browser view: {ui_url}", flush=True)
+                            safe_url = _strip_token_from_url(ui_url)
+                            opened_note = "browser tab opened" if open_browser else "launch registered (--no-browser)"
+                            print(f"  -> {opened_note}: {safe_url}", flush=True)
 
                         conv_history.append(
                             {
@@ -836,12 +879,13 @@ async def run_agent_session(
         if managed_server is not None:
             managed_server.stop()
 
+    safe_ui_urls = [_strip_token_from_url(u) for u in ui_urls_opened]
     return {
         "status": status,
         "role": norm_role,
         "log_path": str(logger.path),
         "tool_calls": tool_trace,
-        "ui_urls_opened": ui_urls_opened,
+        "ui_urls_opened": safe_ui_urls,
         "total_tokens": total_usage,
         "final_answer": final_answer,
     }
