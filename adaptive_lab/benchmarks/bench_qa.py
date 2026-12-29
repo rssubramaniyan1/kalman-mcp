@@ -99,7 +99,17 @@ CONDITIONS: tuple[tuple[str, str], ...] = (
     ("hybrid_post_hoc", "8. Hybrid: DRIFT+WIN+buckets (post-hoc design)"),
     ("bucketed_exact_aggregate", "9. Map + exact_aggregate — tool ceiling (not a compression baseline)"),
     ("packet_exact_aggregate", "10. Packet + exact_aggregate — tool ceiling (not a compression baseline)"),
+    ("metadata_exact_aggregate", "11. Metadata only + exact_aggregate — no-map control"),
 )
+EXACT_AGG_CONDITION_KEYS: tuple[str, ...] = (
+    "bucketed_exact_aggregate",
+    "packet_exact_aggregate",
+    "metadata_exact_aggregate",
+)
+TOOL_CONDITION_KEYS: tuple[str, ...] = (
+    "packet_plus_inspect",
+    "bucketed_plus_inspect",
+) + EXACT_AGG_CONDITION_KEYS
 DISCOVERY_DEFAULT_CONDITION_KEYS: tuple[str, ...] = (
     "compact_packet",
     "packet_plus_inspect",
@@ -1746,6 +1756,16 @@ def run_grader_self_test(
     )
     assert not ae_ok["is_arg_error"]
 
+    # Verify Condition 11 metadata-only prompt contains ONLY stream name, start/end timestamps, row count (no map/rows)
+    sample_q = next(q for q in questions if q["template"] == "T1")
+    c11_prompt = build_condition_prompt("metadata_exact_aggregate", sample_q, bundles)
+    sample_st = bundles[sample_q["streams"][0]].stream
+    assert sample_st.rel_path in c11_prompt
+    assert sample_st.timestamps[0].strftime(TS_FMT) in c11_prompt
+    assert sample_st.timestamps[-1].strftime(TS_FMT) in c11_prompt
+    assert f"rows={len(sample_st.values)}" in c11_prompt
+    assert "DRIFT " not in c11_prompt and "WIN id," not in c11_prompt and "t_start,min,mean,max" not in c11_prompt
+
     # Verify stratified --limit sampling covers multiple templates & streams deterministically
     sample10 = stratified_sample_questions(questions, 10, seed=0)
     assert len(sample10) == min(10, len(questions))
@@ -1962,6 +1982,18 @@ def build_condition_prompt(
             parts.append(
                 f"Compact Semantic Packet{tag} "
                 f"(you may call `exact_aggregate` up to {EXACT_AGG_MAX_CALLS} times):\n{b.compact_packet}"
+            )
+        elif condition_key == "metadata_exact_aggregate":
+            st = b.stream
+            meta_only = (
+                f"stream={st.rel_path} "
+                f"start={st.timestamps[0].strftime(TS_FMT)} "
+                f"end={st.timestamps[-1].strftime(TS_FMT)} "
+                f"rows={len(st.values)}"
+            )
+            parts.append(
+                f"Stream Metadata Only{tag} (you may call `exact_aggregate` up to {EXACT_AGG_MAX_CALLS} times):\n"
+                f"{meta_only}"
             )
         else:
             raise ValueError(f"Unknown condition: {condition_key}")
@@ -2793,11 +2825,7 @@ def format_dry_run_report(
     for ck, clbl in cond_list:
         e = est[ck]
         tot_in += e["est_input_tokens_total"]
-        note = (
-            " (+tool round trips)"
-            if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
-            else ""
-        )
+        note = " (+tool round trips)" if ck in TOOL_CONDITION_KEYS else ""
         if e["est_output_tokens_total"] is not None:
             any_out = True
             tot_out += e["est_output_tokens_total"]
@@ -2821,7 +2849,7 @@ def format_dry_run_report(
     tot_out_str = f"{tot_out:,}" if any_out else "n/a"
     lines.append(f"| **TOTAL** | — | — | — | — | **{tot_in:,}** | **{tot_out_str}** |")
     lines.append("")
-    lines.append("### Conditions 9 & 10 Tool Schema (`exact_aggregate`; budget: 6 calls/question)")
+    lines.append("### Conditions 9, 10 & 11 Tool Schema (`exact_aggregate`; budget: 6 calls/question)")
     lines.append("")
     lines.append("```json")
     lines.append(json.dumps(EXACT_AGG_TOOL_OPENAI, indent=2))
@@ -2832,7 +2860,7 @@ def format_dry_run_report(
     lines.append(
         "Grader & contract self-test: PASSED (all locked GTs, decline `{\"answer\": null}` = wrong, "
         "C3/C7 3-call/4k-token budget, C7 time-range-only no-window_id contract, C8 hybrid parity, "
-        "C9/C10 exact_aggregate 9 ops + 6-call budget + argument-error classifier, stratified `--limit`)."
+        "C9/C10/C11 exact_aggregate 9 ops + 6-call budget + argument-error classifier + C11 metadata-only prompt, stratified `--limit`)."
     )
     lines.append("No LLM API key configured (or `--dry-run` requested): no accuracy numbers reported.")
     return "\n".join(lines)
@@ -2996,6 +3024,12 @@ VERDICT_PAIRS: tuple[tuple[str, str, str], ...] = (
     ("c2_vs_c5", "compact_packet", "bucketed_aggregates"),
     ("c2_vs_c6", "compact_packet", "drift_plus_downsample"),
     ("c3_vs_c6", "packet_plus_inspect", "drift_plus_downsample"),
+)
+TOOL_CEILING_VERDICT_PAIRS: tuple[tuple[str, str, str], ...] = (
+    ("c9_vs_c10", "bucketed_exact_aggregate", "packet_exact_aggregate"),
+    ("c10_vs_c3", "packet_exact_aggregate", "packet_plus_inspect"),
+    ("c10_vs_c11", "packet_exact_aggregate", "metadata_exact_aggregate"),
+    ("c9_vs_c11", "bucketed_exact_aggregate", "metadata_exact_aggregate"),
 )
 BOOTSTRAP_RESAMPLES = 10_000
 BOOTSTRAP_SEED = 0
@@ -3195,12 +3229,12 @@ def _compute_all_report_summaries(
             )
 
     tc_stats: dict[str, dict[str, Any]] = {}
-    for ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate"):
+    for ck in TOOL_CONDITION_KEYS:
         if ck in c_stats:
             tc_stats[ck] = _compute_tool_usage_stats(all_records[ck])
 
     arg_err_stats: dict[str, dict[str, Any]] = {}
-    for ck in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+    for ck in EXACT_AGG_CONDITION_KEYS:
         if ck in c_stats:
             arg_err_stats[ck] = _compute_argument_error_stats(all_records[ck], meta_by_id=meta_by_id)
 
@@ -3217,6 +3251,25 @@ def _compute_all_report_summaries(
                 )
             else:
                 verdict_stats[pair_key] = None
+        for pair_key, ck_a, ck_b in TOOL_CEILING_VERDICT_PAIRS:
+            if ck_a in c_stats and ck_b in c_stats:
+                verdict_stats[pair_key] = compute_paired_verdict_stats(
+                    all_records[ck_a],
+                    all_records[ck_b],
+                    templates=HEADLINE_TEMPLATES,
+                    n_resamples=BOOTSTRAP_RESAMPLES,
+                    seed=BOOTSTRAP_SEED,
+                )
+                verdict_stats[f"{pair_key}__overall"] = compute_paired_verdict_stats(
+                    all_records[ck_a],
+                    all_records[ck_b],
+                    templates=TEMPLATE_ORDER,
+                    n_resamples=BOOTSTRAP_RESAMPLES,
+                    seed=BOOTSTRAP_SEED,
+                )
+            else:
+                verdict_stats[pair_key] = None
+                verdict_stats[f"{pair_key}__overall"] = None
 
     return present_conditions, c_stats, matched_ids, m_stats, tc_stats, verdict_stats, arg_err_stats
 
@@ -3322,13 +3375,13 @@ def _format_benchmark_report(
             lines.append(_format_table_b_row(matched_subset_stats[ck]))
     lines.append("")
 
-    # Table C: tool usage & strict accuracy split (C3/C7 inspect_window + C9/C10 exact_aggregate)
+    # Table C: tool usage & strict accuracy split (C3/C7 inspect_window + C9/C10/C11 exact_aggregate)
     if table_c_stats:
         lines.append("### Table C: Tool Usage & Strict Accuracy Split")
         lines.append("")
         lines.append("| Condition | Called Tool | Strict Acc WITH Call | Strict Acc WITHOUT Call |")
         lines.append("| :--- | :---: | :---: | :---: |")
-        for ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate"):
+        for ck in TOOL_CONDITION_KEYS:
             if ck not in table_c_stats:
                 continue
             tc = table_c_stats[ck]
@@ -3340,15 +3393,15 @@ def _format_benchmark_report(
             )
         lines.append("")
 
-    # Argument Errors breakdown for Conditions 9 & 10 (separately from other wrong answers)
+    # Argument Errors breakdown for Conditions 9, 10 & 11 (separately from other wrong answers)
     if arg_err_stats:
-        lines.append("### Argument Errors (Conditions 9 & 10: `exact_aggregate`)")
+        lines.append("### Argument Errors (Conditions 9, 10 & 11: `exact_aggregate`)")
         lines.append("")
         lines.append(
             "| Condition | Total Wrong | Argument Errors (wrong range/op/threshold) | Other Wrong | By Reason (range / op / threshold) |"
         )
         lines.append("| :--- | :---: | :---: | :---: | :---: |")
-        for ck in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+        for ck in EXACT_AGG_CONDITION_KEYS:
             if ck not in arg_err_stats:
                 continue
             ae = arg_err_stats[ck]
@@ -3504,10 +3557,101 @@ def _format_benchmark_report(
             desc_b="`STREAM+DRIFT + downsample`",
         )
     )
+
+    # Tool-ceiling & no-map control paired verdicts (headline T1,T2,T3,T6 + overall all-Q paired diff)
+    def _format_overall_suffix(pair_key: str, ck_a: str, short_a: str, ck_b: str, short_b: str) -> str:
+        ov = verdict_stats.get(f"{pair_key}__overall")
+        if not ov or ov["n_paired"] == 0:
+            return ""
+        oa = cond_stats[ck_a]["overall_mean_acc"]
+        ob = cond_stats[ck_b]["overall_mean_acc"]
+        p_s = _format_pvalue(ov["mcnemar_p"])
+        sig_lbl = "no significant difference" if ov["includes_zero"] else ("BEATS" if ov["mean_diff_pp"] > 0 else "LOSES TO")
+        return (
+            f"\n  - *Overall ({ov['n_paired']}-Q all templates):* "
+            f"{short_a}={oa:.1f}% vs {short_b}={ob:.1f}% ({sig_lbl}; diff {ov['mean_diff_pp']:+.1f} pp; "
+            f"95% paired bootstrap CI [{ov['ci_low_pp']:+.1f}, {ov['ci_high_pp']:+.1f}] pp "
+            f"[10,000 resamples, seed=0]; McNemar n10={ov['mcnemar_n10']}/n01={ov['mcnemar_n01']}, "
+            f"chi2={ov['mcnemar_chi2']:.2f}, {p_s})."
+        )
+
+    tc_verdict_specs = (
+        (
+            "c9_vs_c10",
+            "Tool ceiling: Bucketed vs Packet (C9 vs C10)",
+            "bucketed_exact_aggregate",
+            "C9",
+            "Map + `exact_aggregate`",
+            "packet_exact_aggregate",
+            "C10",
+            "Packet + `exact_aggregate`",
+            False,
+        ),
+        (
+            "c10_vs_c3",
+            "Tool ceiling vs inspect_window (C10 vs C3)",
+            "packet_exact_aggregate",
+            "C10",
+            "Packet + `exact_aggregate`",
+            "packet_plus_inspect",
+            "C3",
+            "Compact packet + `inspect_window`",
+            False,
+        ),
+        (
+            "c10_vs_c11",
+            "Packet map vs No-map control (C10 vs C11)",
+            "packet_exact_aggregate",
+            "C10",
+            "Packet + `exact_aggregate`",
+            "metadata_exact_aggregate",
+            "C11",
+            "Metadata only + `exact_aggregate`",
+            True,
+        ),
+        (
+            "c9_vs_c11",
+            "Bucketed map vs No-map control (C9 vs C11)",
+            "bucketed_exact_aggregate",
+            "C9",
+            "Map + `exact_aggregate`",
+            "metadata_exact_aggregate",
+            "C11",
+            "Metadata only + `exact_aggregate`",
+            True,
+        ),
+    )
+    tc_lines: list[str] = []
+    for pk, title, ck_a, sa, da, ck_b, sb, db, only_if_c11 in tc_verdict_specs:
+        if only_if_c11 and "metadata_exact_aggregate" not in cond_stats:
+            continue
+        if ck_a not in cond_stats and ck_b not in cond_stats:
+            continue
+        line = _format_pair_verdict(
+            title=title,
+            pair_key=pk,
+            ck_a=ck_a,
+            short_a=sa,
+            desc_a=da,
+            ck_b=ck_b,
+            short_b=sb,
+            desc_b=db,
+        )
+        if ck_a in cond_stats and ck_b in cond_stats:
+            line += _format_overall_suffix(pk, ck_a, sa, ck_b, sb)
+        tc_lines.append(line)
+
+    if tc_lines:
+        lines.append("")
+        lines.append(
+            f"### Tool-Ceiling & No-Map Control Verdicts (Headline `{', '.join(HEADLINE_TEMPLATES)}` + Overall All-Q Paired Diff)"
+        )
+        lines.extend(tc_lines)
+
     lines.append(
         f"- *Reminder:* Strict accuracy counts truncated and declined (`{{\"answer\": null}}`) as wrong and excludes API errors. "
         f"`T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; "
-        f"C8 (post-hoc design) and C9/C10 (tool ceiling; not compression baselines) are kept in Tables A & B for reference and excluded from verdicts."
+        f"C8 (post-hoc design), C9/C10 (tool ceiling; not compression baselines), and C11 (no-map control) are kept in Tables A & B for reference."
     )
 
     lines.append("")
@@ -3728,7 +3872,7 @@ def run_live_benchmark(
             tool_mode: str | None = "full"
         elif cond_key == "bucketed_plus_inspect":
             tool_mode = "time_range"
-        elif cond_key in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+        elif cond_key in EXACT_AGG_CONDITION_KEYS:
             tool_mode = "exact_aggregate"
         else:
             tool_mode = None
@@ -4445,16 +4589,16 @@ def format_discovery_dry_run_report(
         "",
         "### Discovery Scoreboard Preview (Fixed Scoring: midpoint in window, max 1 hit/window, top-5 cap)",
         "",
-        "| Condition | Precision@5 | Recall@5 | F1 | Truncated | Mean Input Tok / Q | Mean Output Tok / Q |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Condition | Precision@5 | Recall@5 | F1 | Truncated | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         (
             f"| **{wg_base['label']}** | {wg_base['precision_at_5_pct']:.1f}% ({wg_base['hits']}/{wg_base['predicted']}) | "
             f"{wg_base['recall_at_5_pct']:.1f}% ({wg_base['hits']}/{wg_base['labelled_windows']}) | "
-            f"{wg_base['f1_pct']:.1f}% | 0 (0.0%) | 0.0 | 0.0 |"
+            f"{wg_base['f1_pct']:.1f}% | 0 (0.0%) | 0.0 | 0.0 | 0.0 |"
         ),
     ]
     for _, clbl in selected_conditions:
-        lines.append(f"| **{clbl}** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |")
+        lines.append(f"| **{clbl}** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — | — |")
     lines.append("")
 
     est = estimate_input_tokens_per_condition(
@@ -4485,11 +4629,7 @@ def format_discovery_dry_run_report(
     for ck, clbl in selected_conditions:
         e = est[ck]
         tot_in += e["est_input_tokens_total"]
-        note = (
-            " (+tool round trips)"
-            if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
-            else ""
-        )
+        note = " (+tool round trips)" if ck in TOOL_CONDITION_KEYS else ""
         if e["est_output_tokens_total"] is not None:
             any_out = True
             tot_out += e["est_output_tokens_total"]
@@ -4506,7 +4646,7 @@ def format_discovery_dry_run_report(
         )
     lines.append(f"| **TOTAL** | — | — | **{tot_in:,}** | **{(f'{tot_out:,}' if any_out else 'n/a')}** |")
     lines.append("")
-    lines.append("### Conditions 9 & 10 Tool Schema (`exact_aggregate`; budget: 6 calls/question)")
+    lines.append("### Conditions 9, 10 & 11 Tool Schema (`exact_aggregate`; budget: 6 calls/question)")
     lines.append("")
     lines.append("```json")
     lines.append(json.dumps(EXACT_AGG_TOOL_OPENAI, indent=2))
@@ -4517,6 +4657,196 @@ def format_discovery_dry_run_report(
     lines.append(f"Default discovery output path: `{results_out}`")
     lines.append("No LLM API key configured (or `--dry-run` requested): no LLM discovery scores reported.")
     return "\n".join(lines)
+
+
+def compute_pooled_discovery_f1_bootstrap(
+    model_runs: list[dict[str, Any]],
+    cond_a: str,
+    cond_b: str,
+    *,
+    n_resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    """Pooled multi-model cluster bootstrap 95% CI on F1 difference (pp).
+
+    Resamples STREAMS (e.g. N=31 units), keeping ALL models' results for a given stream
+    locked together in every resample (never treating N*M stream-model pairs as independent).
+    """
+
+    def _per_stream_agg(recs: list[dict[str, Any]]) -> dict[str, tuple[float, float, float]]:
+        grouped: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
+        for r in recs:
+            if r.get("not_runnable") or _is_record_api_error(r):
+                continue
+            sid = str(r.get("stream") or r.get("id") or "")
+            w = float(r.get("n_windows", 0))
+            if r.get("truncated"):
+                grouped[sid].append((0.0, 0.0, w))
+            else:
+                grouped[sid].append((float(r.get("hits", 0)), float(r.get("n_pred", 0)), w))
+        return {
+            sid: (
+                statistics.mean(x[0] for x in vals),
+                statistics.mean(x[1] for x in vals),
+                statistics.mean(x[2] for x in vals),
+            )
+            for sid, vals in grouped.items()
+        }
+
+    per_model_maps: list[tuple[str, dict[str, tuple[float, float, float]], dict[str, tuple[float, float, float]]]] = []
+    common_streams: set[str] | None = None
+    for run in model_runs:
+        recs = run.get("records") or {}
+        if cond_a not in recs or cond_b not in recs:
+            continue
+        ma = _per_stream_agg(recs[cond_a])
+        mb = _per_stream_agg(recs[cond_b])
+        both = set(ma.keys()) & set(mb.keys())
+        if not both:
+            continue
+        per_model_maps.append((str(run.get("model") or "unknown"), ma, mb))
+        common_streams = both if common_streams is None else (common_streams & both)
+
+    paired_streams = sorted(common_streams or set())
+    n_streams = len(paired_streams)
+    n_models = len(per_model_maps)
+    if n_streams == 0 or n_models < 2:
+        return {
+            "n_models": n_models,
+            "models": [m for m, _, _ in per_model_maps],
+            "n_streams": n_streams,
+            "f1_a_pooled_pct": 0.0,
+            "f1_b_pooled_pct": 0.0,
+            "f1_diff_pp": 0.0,
+            "ci_low_pp": 0.0,
+            "ci_high_pp": 0.0,
+            "includes_zero": True,
+            "n_resamples": n_resamples,
+            "seed": seed,
+            "per_model_f1": {},
+        }
+
+    def _f1_vec(h_sum: np.ndarray, p_sum: np.ndarray, w_sum: np.ndarray) -> np.ndarray:
+        prec = np.where(p_sum > 0, h_sum / np.where(p_sum > 0, p_sum, 1.0), 0.0)
+        rec = np.where(w_sum > 0, h_sum / np.where(w_sum > 0, w_sum, 1.0), 0.0)
+        denom = prec + rec
+        return np.where(denom > 0, 2.0 * prec * rec / np.where(denom > 0, denom, 1.0), 0.0) * 100.0
+
+    # Cluster totals per stream (summing across models for stream i keeps both models together when stream i is drawn)
+    ha = np.zeros(n_streams, dtype=np.float64)
+    pa = np.zeros(n_streams, dtype=np.float64)
+    wa = np.zeros(n_streams, dtype=np.float64)
+    hb = np.zeros(n_streams, dtype=np.float64)
+    pb = np.zeros(n_streams, dtype=np.float64)
+    wb = np.zeros(n_streams, dtype=np.float64)
+    per_model_f1: dict[str, dict[str, float]] = {}
+
+    for m_name, ma, mb in per_model_maps:
+        m_ha = np.array([ma[s][0] for s in paired_streams], dtype=np.float64)
+        m_pa = np.array([ma[s][1] for s in paired_streams], dtype=np.float64)
+        m_wa = np.array([ma[s][2] for s in paired_streams], dtype=np.float64)
+        m_hb = np.array([mb[s][0] for s in paired_streams], dtype=np.float64)
+        m_pb = np.array([mb[s][1] for s in paired_streams], dtype=np.float64)
+        m_wb = np.array([mb[s][2] for s in paired_streams], dtype=np.float64)
+        ha += m_ha
+        pa += m_pa
+        wa += m_wa
+        hb += m_hb
+        pb += m_pb
+        wb += m_wb
+        fa_m = float(_f1_vec(np.array([m_ha.sum()]), np.array([m_pa.sum()]), np.array([m_wa.sum()]))[0])
+        fb_m = float(_f1_vec(np.array([m_hb.sum()]), np.array([m_pb.sum()]), np.array([m_wb.sum()]))[0])
+        per_model_f1[m_name] = {
+            "f1_a_pct": round(fa_m, 2),
+            "f1_b_pct": round(fb_m, 2),
+            "diff_pp": round(fa_m - fb_m, 2),
+        }
+
+    obs_f1_a = float(_f1_vec(np.array([ha.sum()]), np.array([pa.sum()]), np.array([wa.sum()]))[0])
+    obs_f1_b = float(_f1_vec(np.array([hb.sum()]), np.array([pb.sum()]), np.array([wb.sum()]))[0])
+    obs_diff = obs_f1_a - obs_f1_b
+
+    # Resample strictly over the N stream clusters (keeping all models' results for a stream together)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_streams, size=(n_resamples, n_streams))
+    boot_f1_a = _f1_vec(ha[idx].sum(axis=1), pa[idx].sum(axis=1), wa[idx].sum(axis=1))
+    boot_f1_b = _f1_vec(hb[idx].sum(axis=1), pb[idx].sum(axis=1), wb[idx].sum(axis=1))
+    boot_diffs = boot_f1_a - boot_f1_b
+
+    ci_low = float(np.percentile(boot_diffs, 2.5))
+    ci_high = float(np.percentile(boot_diffs, 97.5))
+    return {
+        "n_models": n_models,
+        "models": [m for m, _, _ in per_model_maps],
+        "n_streams": n_streams,
+        "f1_a_pooled_pct": round(obs_f1_a, 2),
+        "f1_b_pooled_pct": round(obs_f1_b, 2),
+        "f1_diff_pp": round(obs_diff, 2),
+        "ci_low_pp": round(ci_low, 2),
+        "ci_high_pp": round(ci_high, 2),
+        "includes_zero": bool(ci_low <= 0.0 <= ci_high),
+        "n_resamples": n_resamples,
+        "seed": seed,
+        "per_model_f1": per_model_f1,
+    }
+
+
+def format_pooled_discovery_comparison(paths: list[Path]) -> str:
+    """Format pooled multi-model cluster-bootstrap discovery verdicts across 2+ qa_discovery_*.json files."""
+    loaded_runs: list[dict[str, Any]] = []
+    for p in paths:
+        if not p.exists():
+            continue
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if isinstance(d, dict) and isinstance(d.get("records"), dict):
+            loaded_runs.append(d)
+    if len(loaded_runs) < 2:
+        return ""
+
+    pair_specs = (
+        ("Without tool (C2 vs C5)", "compact_packet", "C2", "bucketed_aggregates", "C5"),
+        ("With tool (C3 vs C7)", "packet_plus_inspect", "C3", "bucketed_plus_inspect", "C7"),
+    )
+    bullet_lines: list[str] = []
+    for title, ck_a, sa, ck_b, sb in pair_specs:
+        res = compute_pooled_discovery_f1_bootstrap(
+            loaded_runs, ck_a, ck_b, n_resamples=BOOTSTRAP_RESAMPLES, seed=BOOTSTRAP_SEED
+        )
+        if res["n_models"] < 2 or res["n_streams"] == 0:
+            continue
+        models_txt = ", ".join(
+            f"`{m.split('/')[-1]}` ({sa}={v['f1_a_pct']:.1f}%, {sb}={v['f1_b_pct']:.1f}%, {v['diff_pp']:+.1f} pp)"
+            for m, v in res["per_model_f1"].items()
+        )
+        ci_txt = (
+            f"95% stream-cluster paired bootstrap CI [{res['ci_low_pp']:+.1f}, {res['ci_high_pp']:+.1f}] pp "
+            f"({res['n_streams']} stream clusters × {res['n_models']} models kept together per resample, "
+            f"{res['n_resamples']:,} resamples, seed={res['seed']})"
+        )
+        if res["includes_zero"]:
+            verdict_head = (
+                f"**no significant difference** in pooled F1 between {sa} ({res['f1_a_pooled_pct']:.1f}%) "
+                f"and {sb} ({res['f1_b_pooled_pct']:.1f}%) (diff {res['f1_diff_pp']:+.1f} pp)"
+            )
+        else:
+            rel_txt = "BEATS" if res["f1_diff_pp"] > 0 else "LOSES TO"
+            verdict_head = (
+                f"{sa} ({res['f1_a_pooled_pct']:.1f}%) **{rel_txt}** {sb} ({res['f1_b_pooled_pct']:.1f}%) "
+                f"in pooled F1 by {res['f1_diff_pp']:+.1f} pp"
+            )
+        bullet_lines.append(f"- **Pooled {title}:** {verdict_head} — {ci_txt}. Per-model: {models_txt}.")
+
+    if not bullet_lines:
+        return ""
+    file_names = ", ".join(f"`{p.name}`" for p in paths if p.exists())
+    header = [
+        f"### Pooled Multi-Model Discovery Verdicts (Cluster Bootstrap over Streams; files: {file_names})",
+        "",
+    ]
+    return "\n".join(header + bullet_lines)
 
 
 def _format_discovery_report(
@@ -4533,6 +4863,7 @@ def _format_discovery_report(
     max_output_tokens: int,
     results_out: Path,
     report_only: bool = False,
+    pooled_comparison_md: str = "",
 ) -> str:
     mode_tag = " [rebuilt via --report-only]" if report_only else ""
     cond_ids_str = ",".join(
@@ -4544,14 +4875,14 @@ def _format_discovery_report(
         "",
         "### Discovery Scoreboard (Midpoint in NAB Labelled Window, Max 1 Hit/Window, Top-5 Cap; API Errors Excluded)",
         "",
-        "| Condition | Runnable | Truncated | Precision@5 | Recall@5 | F1 | Mean Input Tok / Q | Mean Output Tok / Q |",
-        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Condition | Runnable | Truncated | Precision@5 | Recall@5 | F1 | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     if wg_baseline is not None:
         lines.append(
             f"| **{wg_baseline['label']}** | {wg_baseline['streams']}/{wg_baseline['streams']} | 0 (0.0%) | "
             f"{wg_baseline['precision_at_5_pct']:.1f}% | {wg_baseline['recall_at_5_pct']:.1f}% | "
-            f"{wg_baseline['f1_pct']:.1f}% | 0.0 | 0.0 |"
+            f"{wg_baseline['f1_pct']:.1f}% | 0.0 | 0.0 | 0.0 |"
         )
     for ck, _ in present_conditions:
         s = cond_stats[ck]
@@ -4567,7 +4898,8 @@ def _format_discovery_report(
         lines.append(
             f"| **{s['label']}** | {s['runnable_per_repeat']}/{s['target_per_repeat']}{err_note} | "
             f"{s['truncated_total']} ({s['truncated_pct']:.1f}%) | {p_s} | {r_s} | {f_s} | "
-            f"{s['mean_input_tokens_per_q']:,.1f} | {s['mean_output_tokens_per_q']:,.1f} |"
+            f"{s['mean_input_tokens_per_q']:,.1f} | {s['mean_output_tokens_per_q']:,.1f} | "
+            f"{s['mean_total_tokens_per_q']:,.1f} |"
         )
     lines.append("")
 
@@ -4616,6 +4948,9 @@ def _format_discovery_report(
                 f"- **{title}:** {sa} ({fa:.1f}%) **{rel_txt}** {sb} ({fb:.1f}%) in F1 by {diff:+.1f} pp "
                 f"({ci_str}; {trunc_str})."
             )
+    if pooled_comparison_md:
+        lines.append("")
+        lines.append(pooled_comparison_md)
     lines.append("")
     if report_only:
         lines.append(f"Discovery report rebuilt from `{results_out}` without calling any LLM API.")
@@ -4628,6 +4963,7 @@ def rebuild_discovery_report_from_results_file(
     results_path: Path,
     *,
     conditions_filter: list[tuple[str, str]] | None = None,
+    compare_paths: list[Path] | None = None,
 ) -> str:
     data = json.loads(results_path.read_text(encoding="utf-8"))
     raw_records = data.get("records")
@@ -4655,6 +4991,14 @@ def rebuild_discovery_report_from_results_file(
             if (ck_a in cond_stats and ck_b in cond_stats)
             else None
         )
+
+    # Automatic detection of sibling qa_discovery_*.json files (or explicit compare_paths) for pooled C2 vs C5 bootstrap
+    if compare_paths is not None:
+        pool_files = compare_paths
+    else:
+        pool_files = sorted(results_path.parent.glob("qa_discovery_*.json"))
+    pooled_md = format_pooled_discovery_comparison(pool_files) if len(pool_files) >= 2 else ""
+
     return _format_discovery_report(
         wg_baseline=data.get("wg_baseline"),
         present_conditions=present_conditions,
@@ -4668,6 +5012,7 @@ def rebuild_discovery_report_from_results_file(
         max_output_tokens=int(data.get("max_output_tokens", 16000)),
         results_out=results_path,
         report_only=True,
+        pooled_comparison_md=pooled_md,
     )
 
 
@@ -4760,7 +5105,7 @@ def run_live_discovery(
             tool_mode: str | None = "full"
         elif cond_key == "bucketed_plus_inspect":
             tool_mode = "time_range"
-        elif cond_key in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+        elif cond_key in EXACT_AGG_CONDITION_KEYS:
             tool_mode = "exact_aggregate"
         else:
             tool_mode = None
@@ -4965,6 +5310,13 @@ def main() -> None:
         action="store_true",
         help="Rebuild and print the Markdown report from an existing results JSON without calling any API.",
     )
+    parser.add_argument(
+        "--compare-discovery",
+        nargs="*",
+        type=Path,
+        default=None,
+        help="Run pooled multi-model stream-cluster bootstrap comparison across 2+ qa_discovery_*.json files (defaults to all qa_discovery_*.json in adaptive_lab/benchmarks/).",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Draw a deterministic stratified sample (seed 0) of N questions (lookup) or first N streams (discovery).")
     parser.add_argument("--raw-limit", type=int, default=None, help="Cap Condition 1 (Raw CSV) to a stratified sample of N questions from the active set (seed 0).")
     parser.add_argument("--max-context-tokens", type=int, default=None, help="Override model context limit for Condition 1 not-runnable check.")
@@ -4995,6 +5347,19 @@ def main() -> None:
         else default_results_path_for_model(model, prompt_variant, task=args.task)
     )
 
+    if args.compare_discovery is not None and not args.report_only:
+        cmp_paths = (
+            list(args.compare_discovery)
+            if len(args.compare_discovery) > 0
+            else sorted(Path(__file__).resolve().parent.glob("qa_discovery_*.json"))
+        )
+        out_md = format_pooled_discovery_comparison(cmp_paths)
+        if not out_md:
+            print(f"Need at least 2 discovery JSON files with overlapping conditions (checked: {[str(p) for p in cmp_paths]}).")
+        else:
+            print(out_md)
+        return
+
     if args.report_only:
         cond_filter = selected_conditions if args.conditions is not None else None
         is_disc = args.task == "discovery"
@@ -5005,7 +5370,18 @@ def main() -> None:
             except Exception:
                 pass
         if is_disc:
-            print(rebuild_discovery_report_from_results_file(results_out, conditions_filter=cond_filter))
+            cmp_paths = (
+                list(args.compare_discovery)
+                if (args.compare_discovery is not None and len(args.compare_discovery) > 0)
+                else None
+            )
+            print(
+                rebuild_discovery_report_from_results_file(
+                    results_out,
+                    conditions_filter=cond_filter,
+                    compare_paths=cmp_paths,
+                )
+            )
         else:
             print(rebuild_report_from_results_file(results_out, conditions_filter=cond_filter))
         return
@@ -5068,11 +5444,7 @@ def main() -> None:
         for ck, clbl in selected_conditions:
             e = est[ck]
             grand_in += e["est_input_tokens_total"]
-            note = (
-                " (+tool round trips)"
-                if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
-                else ""
-            )
+            note = " (+tool round trips)" if ck in TOOL_CONDITION_KEYS else ""
             if e["est_output_tokens_total"] is not None:
                 any_out = True
                 grand_out += e["est_output_tokens_total"]
