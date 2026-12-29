@@ -217,3 +217,100 @@ Proceed with live LLM API calls? [y/N]: [9. Map + exact_aggregate — tool ceili
 - *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design) and C9/C10 (tool ceiling; not compression baselines) are kept in Tables A & B for reference and excluded from verdicts.
 
 Full prompts, replies, grades, and tool traces saved to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_deepseek-v4p1-flash_estimate_ok.json`.
+Pre-flight token estimate for `accounts/fireworks/models/deepseek-v4p1-flash` (openai, variant=`estimate_ok`, 239 questions, raw_limit=60, resume=ON, output_means=qa_results_deepseek-v4p1-flash_estimate_ok.json, context_limit=131,072, out=qa_results_deepseek-v4p1-flash_estimate_ok.json):
+  10. Packet + exact_aggregate — tool ceiling (not a compression baseline) | reps=1 | rem=   0 (skip 239) | est_in=         0 (+tool round trips) | est_out=         0 (1,266.7/Q)
+  11. Metadata only + exact_aggregate — no-map control                 | reps=1 | rem= 239            | est_in=    54,422                     | est_out=       n/a
+  TOTAL ESTIMATED TOKENS                                               | est_in=    54,422 | est_out=         0
+
+Proceed with live LLM API calls? [y/N]: [10. Packet + exact_aggregate — tool ceiling (not a compression baseline)] rep 1/1: skipping 239/239 already-completed records (--resume)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 10/239 (strict_acc= 90.0%, trunc=0, decl=0, api_err=0, nr=0, tools=12,   6.0s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 20/239 (strict_acc= 95.0%, trunc=0, decl=0, api_err=0, nr=0, tools=24,  11.1s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 30/239 (strict_acc= 96.7%, trunc=0, decl=0, api_err=0, nr=0, tools=37,  17.7s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 40/239 (strict_acc= 97.5%, trunc=0, decl=0, api_err=0, nr=0, tools=54,  25.7s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 50/239 (strict_acc= 98.0%, trunc=0, decl=0, api_err=0, nr=0, tools=67,  32.5s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 60/239 (strict_acc= 98.3%, trunc=0, decl=0, api_err=0, nr=0, tools=83,  37.3s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 70/239 (strict_acc= 95.7%, trunc=0, decl=0, api_err=0, nr=0, tools=97,  44.7s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 80/239 (strict_acc= 96.2%, trunc=0, decl=0, api_err=0, nr=0, tools=113,  54.4s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 90/239 (strict_acc= 96.7%, trunc=0, decl=0, api_err=0, nr=0, tools=129,  69.9s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 100/239 (strict_acc= 96.0%, trunc=0, decl=0, api_err=0, nr=0, tools=149,  88.6s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 110/239 (strict_acc= 96.4%, trunc=0, decl=0, api_err=0, nr=0, tools=172, 111.5s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 120/239 (strict_acc= 96.7%, trunc=0, decl=0, api_err=0, nr=0, tools=191, 123.8s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 130/239 (strict_acc= 96.2%, trunc=0, decl=0, api_err=0, nr=0, tools=206, 136.2s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 140/239 (strict_acc= 95.7%, trunc=0, decl=0, api_err=0, nr=0, tools=223, 145.5s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 150/239 (strict_acc= 94.7%, trunc=2, decl=0, api_err=0, nr=0, tools=235, 158.0s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 160/239 (strict_acc= 93.8%, trunc=3, decl=0, api_err=0, nr=0, tools=249, 179.9s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 170/239 (strict_acc= 94.1%, trunc=3, decl=0, api_err=0, nr=0, tools=275, 194.3s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 180/239 (strict_acc= 94.4%, trunc=3, decl=0, api_err=0, nr=0, tools=291, 213.0s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 190/239 (strict_acc= 94.7%, trunc=3, decl=0, api_err=0, nr=0, tools=316, 270.7s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 200/239 (strict_acc= 93.5%, trunc=6, decl=0, api_err=0, nr=0, tools=332, 291.1s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 210/239 (strict_acc= 93.8%, trunc=6, decl=0, api_err=0, nr=0, tools=349, 303.1s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 220/239 (strict_acc= 93.2%, trunc=7, decl=0, api_err=0, nr=0, tools=365, 316.5s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 230/239 (strict_acc= 93.0%, trunc=7, decl=0, api_err=0, nr=0, tools=380, 323.7s)
+[11. Metadata only + exact_aggregate — no-map control] rep 1/1: 239/239 (strict_acc= 92.5%, trunc=8, decl=0, api_err=0, nr=0, tools=433, 468.9s)
+## QA Benchmark Report — `accounts/fireworks/models/deepseek-v4p1-flash` (openai, variant=`estimate_ok`, conditions=2,3,5,7,9,10,11, 239 questions, C1×1 / C2-8×1, temp=0.0, max_out=16000)
+
+### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong; API Errors Excluded) by Condition × Template
+
+| Condition (full 239-Q key) | T1 | T2 | T3 | T4* | T5† | T6 | T7* | T8† |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Majority guess (baseline)** | 6.5% | 2.9% | 44.4% | 25.8% | 12.5% | 73.9% | 66.7% | 20.0% |
+| **2. Compact packet only** | 67.4% | 69.6% | 59.3% | 22.6% | 50.0% | 91.3% | 36.7% | 80.0% |
+| **3. Compact packet + inspect_window** | 87.0% | 100.0% | 74.1% | 32.3% | 100.0% | 100.0% | 46.7% | 40.0% |
+| **5. Bucketed aggregates (min/mean/max)** | 39.1% | 82.6% | 66.7% | 0.0% | 62.5% | 82.6% | 43.3% | 80.0% |
+| **7. Bucketed aggregates + inspect_window** | 100.0% | 100.0% | 59.3% | 6.5% | 100.0% | 100.0% | 56.7% | 60.0% |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 100.0% | 100.0% | 74.1% | 54.8% | 100.0% | 100.0% | 100.0% | 100.0% |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 100.0% | 100.0% | 100.0% | 74.2% | 100.0% | 87.0% | 100.0% | 80.0% |
+| **11. Metadata only + exact_aggregate — no-map control** | 100.0% | 100.0% | 96.3% | 80.7% | 100.0% | 60.9% | 100.0% | 60.0% |
+
+> *Notes:* `*T4` and `*T7` are uninformative (excluded from headline verdicts; still shown in Table A). `†T5` (n=8) and `†T8` (n=5) are thin templates (excluded from headline verdicts). Headline verdicts evaluate `T1, T2, T3, T6`.
+
+### Table B: Strict Accuracy, Truncation, Declines & Token Efficiency
+
+| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **2. Compact packet only** | 239/239 | 41 (17.1%) | 5 (2.1%) | 59.4% | 797.7 | 5,238.8 | 6,036.5 | 10,159.9 |
+| **3. Compact packet + inspect_window** | 239/239 | 35 (14.6%) | 0 (0.0%) | 77.8% | 6,654.6 | 4,622.5 | 11,277.2 | 14,490.5 |
+| **5. Bucketed aggregates (min/mean/max)** | 239/239 | 53 (22.2%) | 0 (0.0%) | 56.1% | 804.7 | 6,992.1 | 7,796.8 | 13,906.2 |
+| **7. Bucketed aggregates + inspect_window** | 239/239 | 44 (18.4%) | 0 (0.0%) | 77.0% | 7,272.1 | 5,210.8 | 12,482.9 | 16,214.2 |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 239/239 | 21 (8.8%) | 0 (0.0%) | 91.2% | 5,012.6 | 2,864.1 | 7,876.7 | 8,635.5 |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 239/239 | 8 (3.4%) | 0 (0.0%) | 95.0% | 4,085.5 | 1,266.7 | 5,352.2 | 5,635.1 |
+| **11. Metadata only + exact_aggregate — no-map control** | 239/239 | 8 (3.4%) | 0 (0.0%) | 92.5% | 3,023.9 | 1,423.2 | 4,447.2 | 4,809.4 |
+
+### Table C: Tool Usage & Strict Accuracy Split
+
+| Condition | Called Tool | Strict Acc WITH Call | Strict Acc WITHOUT Call |
+| :--- | :---: | :---: | :---: |
+| **3. Compact packet + inspect_window** | 235/239 (98.3%) | 77.5% | 100.0% |
+| **7. Bucketed aggregates + inspect_window** | 238/239 (99.6%) | 76.9% | 100.0% |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 230/239 (96.2%) | 94.8% | 0.0% |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 236/239 (98.7%) | 96.2% | 0.0% |
+| **11. Metadata only + exact_aggregate — no-map control** | 236/239 (98.7%) | 93.6% | 0.0% |
+
+### Argument Errors (Conditions 9, 10 & 11: `exact_aggregate`)
+
+| Condition | Total Wrong | Argument Errors (wrong range/op/threshold) | Other Wrong | By Reason (range / op / threshold) |
+| :--- | :---: | :---: | :---: | :---: |
+| **9. Map + exact_aggregate — tool ceiling (not a compression baseline)** | 21 | 9 | 12 | 2 / 7 / 0 |
+| **10. Packet + exact_aggregate — tool ceiling (not a compression baseline)** | 12 | 3 | 9 | 2 / 1 / 0 |
+| **11. Metadata only + exact_aggregate — no-map control** | 18 | 4 | 14 | 2 / 2 / 0 |
+
+> **TRUNCATION CAVEAT:** Conditions exceeding 10% truncation: 2. Compact packet only: 17.1%, 3. Compact packet + inspect_window: 14.6%, 5. Bucketed aggregates (min/mean/max): 22.2%, 7. Bucketed aggregates + inspect_window: 18.4%. Verdicts are still reported on strict accuracy with truncation rates shown beside each comparison.
+
+### Plain Verdicts (Strict Headline Accuracy on `T1, T2, T3, T6`; Excludes Uninformative T4/T7 & Thin T5/T8)
+- **With tool (C3 vs C7):** **no significant difference** between C3 (Compact packet + `inspect_window` = 92.1%) and C7 (Bucketed aggregates + `inspect_window`, time-range only = 93.3%) (diff -1.2 pp; 95% paired bootstrap CI [-6.1, +3.6] pp (n=165, 10,000 resamples, seed=0); McNemar n10=7/n01=9, chi2=0.06, p=0.8036; caveat: >10% truncation: C3=14.6%, C7=18.4%; C3 ahead on: ['T3']; C7 ahead on: ['T1']).
+- **Without tool (C2 vs C5):** **no significant difference** between C2 (Compact packet = 70.3%) and C5 (Bucketed aggregates = 67.9%) (diff +2.4 pp; 95% paired bootstrap CI [-5.5, +10.9] pp (n=165, 10,000 resamples, seed=0); McNemar n10=26/n01=22, chi2=0.19, p=0.6655; caveat: >10% truncation: C2=17.1%, C5=22.2%; C2 ahead on: ['T1', 'T6']; C5 ahead on: ['T2', 'T3']).
+- **Packet vs C6 (C2 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- **Packet+tool vs C6 (C3 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+
+### Tool-Ceiling & No-Map Control Verdicts (Headline `T1, T2, T3, T6` + Overall All-Q Paired Diff)
+- **Tool ceiling: Bucketed vs Packet (C9 vs C10):** **no significant difference** between C9 (Map + `exact_aggregate` = 95.8%) and C10 (Packet + `exact_aggregate` = 98.2%) (diff -2.4 pp; 95% paired bootstrap CI [-6.1, +1.2] pp (n=165, 10,000 resamples, seed=0); McNemar n10=3/n01=7, chi2=0.90, p=0.3438; truncation: C9=8.8%, C10=3.4%; C9 ahead on: ['T6']; C10 ahead on: ['T3']).
+  - *Overall (239-Q all templates):* C9=91.2% vs C10=95.0% (no significant difference; diff -3.8 pp; 95% paired bootstrap CI [-7.5, +0.0] pp [10,000 resamples, seed=0]; McNemar n10=7/n01=16, chi2=2.78, p=0.0931).
+- **Tool ceiling vs inspect_window (C10 vs C3):** C10 (Packet + `exact_aggregate` = 98.2%) **BEATS** C3 (Compact packet + `inspect_window` = 92.1%) by +6.1 pp (95% paired bootstrap CI [+1.8, +10.9] pp (n=165, 10,000 resamples, seed=0); McNemar n10=13/n01=3, chi2=5.06, p=0.0213; caveat: >10% truncation: C10=3.4%, C3=14.6%; C10 ahead on: ['T1', 'T3']; C3 ahead on: ['T6']).
+  - *Overall (239-Q all templates):* C10=95.0% vs C3=77.8% (BEATS; diff +17.1 pp; 95% paired bootstrap CI [+11.7, +23.0] pp [10,000 resamples, seed=0]; McNemar n10=48/n01=7, chi2=29.09, p<0.0001).
+- **Packet map vs No-map control (C10 vs C11):** C10 (Packet + `exact_aggregate` = 98.2%) **BEATS** C11 (Metadata only + `exact_aggregate` = 93.9%) by +4.2 pp (95% paired bootstrap CI [+1.2, +7.9] pp (n=165, 10,000 resamples, seed=0); McNemar n10=7/n01=0, chi2=5.14, p=0.0156; truncation: C10=3.4%, C11=3.4%; C10 ahead on: ['T3', 'T6']; C11 ahead on: none).
+  - *Overall (239-Q all templates):* C10=95.0% vs C11=92.5% (no significant difference; diff +2.5 pp; 95% paired bootstrap CI [-0.4, +5.4] pp [10,000 resamples, seed=0]; McNemar n10=10/n01=4, chi2=1.79, p=0.1796).
+- **Bucketed map vs No-map control (C9 vs C11):** **no significant difference** between C9 (Map + `exact_aggregate` = 95.8%) and C11 (Metadata only + `exact_aggregate` = 93.9%) (diff +1.8 pp; 95% paired bootstrap CI [-2.4, +6.7] pp (n=165, 10,000 resamples, seed=0); McNemar n10=9/n01=6, chi2=0.27, p=0.6072; truncation: C9=8.8%, C11=3.4%; C9 ahead on: ['T6']; C11 ahead on: ['T3']).
+  - *Overall (239-Q all templates):* C9=91.2% vs C11=92.5% (no significant difference; diff -1.3 pp; 95% paired bootstrap CI [-5.9, +3.4] pp [10,000 resamples, seed=0]; McNemar n10=13/n01=16, chi2=0.14, p=0.7111).
+- *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design), C9/C10 (tool ceiling; not compression baselines), and C11 (no-map control) are kept in Tables A & B for reference.
+
+Full prompts, replies, grades, and tool traces saved to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_deepseek-v4p1-flash_estimate_ok.json`.
