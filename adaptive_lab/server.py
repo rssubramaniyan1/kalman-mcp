@@ -1,6 +1,6 @@
 """FastMCP 3.2+ (`fastmcp[apps]`) server: `kalman-adaptive-lab-mcp`.
 
-Registers 7 tools:
+Registers 9 tools:
   1. fetch_and_benchmark_stream  — Live NOAA/USGS/JSON/CSV or preset fetch + Vanilla vs. NIS-Adaptive KF + compression
   2. manage_filter_profiles      — Local JSON CRUD with read-only permission guard, inspect_window zoom & cache hydration
   3. render_adaptive_dashboard   — Prefab UI (@mcp.tool(app=True)) proving Adaptive KF vs. Vanilla KF
@@ -8,6 +8,8 @@ Registers 7 tools:
   5. verify_answer               — Deterministic claim verification recomputed strictly from named ledger calls
   6. render_claims_ledger        — Prefab UI (@mcp.tool(app=True)) inspecting claim provenance, certificates & ranges
   7. render_claims_demo          — Prefab UI (@mcp.tool(app=True)) deterministic demo fixtures (Cases A, B, C, D)
+  8. pinned_summary              — Read-only ledger summary builder for pinned exact_aggregate call IDs
+  9. render_investigation_board  — Prefab UI (@mcp.tool(app=True)) interactive read-only stream investigation board
 """
 
 from __future__ import annotations
@@ -26,11 +28,12 @@ try:
     from .demo_claims import DemoCase, render_claims_demo as _render_claims_demo_view
     from .exact_ops import compute_exact_aggregate
     from .kalman_adaptive import FilterMode, run_adaptive_benchmark
-    from .provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
+    from .provenance import CallLedger, DEFAULT_SESSION_ID, VERIFICATION_NOTE, verify_answer_against_ledger
     from .storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
     from .ui_prefab import (
         build_adaptive_comparison_ui,
         render_claims_ledger as _render_claims_ledger_view,
+        render_investigation_board as _render_investigation_board_view,
     )
 except ImportError:
     from benchmarks import bench_nab
@@ -38,11 +41,12 @@ except ImportError:
     from demo_claims import DemoCase, render_claims_demo as _render_claims_demo_view
     from exact_ops import compute_exact_aggregate
     from kalman_adaptive import FilterMode, run_adaptive_benchmark
-    from provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
+    from provenance import CallLedger, DEFAULT_SESSION_ID, VERIFICATION_NOTE, verify_answer_against_ledger
     from storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
     from ui_prefab import (
         build_adaptive_comparison_ui,
         render_claims_ledger as _render_claims_ledger_view,
+        render_investigation_board as _render_investigation_board_view,
     )
 
 # Bounded LRU cache (max 32 entries) keyed strictly by explicit benchmark_id
@@ -319,8 +323,8 @@ def _resolve_server_stream(
             try:
                 nab_st = bench_nab.load_nab_stream(s_clean)
                 return nab_st.rel_path, nab_st.timestamps, [float(v) for v in nab_st.values.tolist()], None
-            except FileNotFoundError:
-                pass
+            except FileNotFoundError as exc:
+                return None, None, None, bench_nab.build_missing_nab_error(s_clean, exc)
 
     # 4. If exactly one benchmark is cached and no identifier was supplied, use it
     if not stream and len(_BENCHMARK_CACHE) == 1:
@@ -337,17 +341,42 @@ def _resolve_server_stream(
     }
 
 
+def _attach_error_next_step(err: dict[str, Any]) -> dict[str, Any]:
+    """Ensure structured `exact_aggregate` error dicts include an actionable `next_step`."""
+    if err.get("next_step"):
+        return err
+    if err.get("how_to_set"):
+        return {**err, "next_step": str(err["how_to_set"])}
+    code = str(err.get("error") or "")
+    valid = err.get("valid") or {}
+    if code == "MISSING_THRESHOLD":
+        hint = "Provide a finite numeric value in 'threshold' and retry."
+    elif code == "INVALID_THRESHOLD":
+        hint = "Replace 'threshold' with a finite number (e.g. 10.0) and retry."
+    elif code == "INVALID_OP":
+        hint = f"Choose 'op' from {valid.get('ops')} and retry."
+    elif code in ("INVALID_TIMESTAMP", "INVERTED_RANGE", "RANGE_OUTSIDE_STREAM", "EMPTY_RANGE"):
+        hint = (
+            f"Use timestamps inside [{valid.get('start')}, {valid.get('end')}] "
+            f"with t_start <= t_end ({valid.get('count')} total readings)."
+        )
+    else:
+        hint = "Check the stream name and arguments, then retry."
+    return {**err, "next_step": hint}
+
+
 @mcp.tool()
 def exact_aggregate(
     op: str,
     t_start: str | float | None = None,
     t_end: str | float | None = None,
-    threshold: float | None = None,
+    threshold: float | str | None = None,
     stream: str | None = None,
     benchmark_id: str | None = None,
     profile_id: str | None = None,
     include_extreme_timestamp: bool = True,
     session_id: str | None = None,
+    raise_on_error: bool = False,
 ) -> dict[str, Any]:
     """Compute an exact server-side aggregate on a raw stream and record it in the session call ledger.
 
@@ -359,22 +388,41 @@ def exact_aggregate(
     and `min` also return `"timestamp"` of the extreme.
     """
     sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
+
+    # Normalize optional string threshold coming from UI inputs ("" -> None, "12.5" -> 12.5)
+    norm_threshold: Any = threshold
+    if isinstance(threshold, str):
+        stripped_th = threshold.strip()
+        if not stripped_th:
+            norm_threshold = None
+        else:
+            try:
+                norm_threshold = float(stripped_th)
+            except ValueError:
+                norm_threshold = stripped_th  # let exact_ops validator return INVALID_THRESHOLD
+
     resolved_name, ts_list, vals_list, res_err = _resolve_server_stream(
         stream=stream,
         benchmark_id=benchmark_id,
         profile_id=profile_id,
     )
     if res_err is not None or ts_list is None or vals_list is None or resolved_name is None:
-        err_out = dict(res_err or {"error": "STREAM_NOT_FOUND", "message": "Unable to resolve stream.", "valid": {}})
+        err_out = _attach_error_next_step(
+            dict(res_err or {"error": "STREAM_NOT_FOUND", "message": "Unable to resolve stream.", "valid": {}})
+        )
         call_id = _CALL_LEDGER.record_call(
             session_id=sid,
             op=op,
             stream=stream or benchmark_id or profile_id,
             t_start=t_start,
             t_end=t_end,
-            threshold=threshold,
+            threshold=norm_threshold,
             returned=err_out,
         )
+        if raise_on_error:
+            raise ToolError(
+                f"{err_out['error']}: {err_out.get('message', '')} Next step: {err_out.get('next_step', '')}"
+            )
         return {**err_out, "call_id": call_id, "session_id": sid}
 
     result = compute_exact_aggregate(
@@ -384,19 +432,34 @@ def exact_aggregate(
         op=op,
         t_start=t_start,
         t_end=t_end,
-        threshold=threshold,
+        threshold=norm_threshold,
         structured_errors=True,
         include_extreme_timestamp=include_extreme_timestamp,
     )
+    if "error" in result:
+        result = _attach_error_next_step(result)
+    else:
+        total_rows = len(ts_list)
+        if total_rows > 0 and isinstance(result.get("count"), int):
+            result = {
+                **result,
+                "stream_rows": total_rows,
+                "share_pct": round((100.0 * result["count"]) / float(total_rows), 1),
+            }
+
     call_id = _CALL_LEDGER.record_call(
         session_id=sid,
         op=op,
         stream=resolved_name,
         t_start=t_start,
         t_end=t_end,
-        threshold=threshold,
+        threshold=norm_threshold,
         returned=result,
     )
+    if raise_on_error and "error" in result:
+        raise ToolError(
+            f"{result['error']}: {result.get('message', '')} Next step: {result.get('next_step', '')}"
+        )
     return {**result, "call_id": call_id, "session_id": sid}
 
 
@@ -441,12 +504,82 @@ def render_claims_ledger(
     )
 
 
+@mcp.tool()
+def pinned_summary(
+    session_id: str,
+    call_ids: list[int],
+) -> dict[str, Any]:
+    """Read-only summary builder for pinned `exact_aggregate` findings, constructed strictly from the server ledger.
+
+    Ignores unknown or non-integer call IDs and never accepts or echoes client-supplied values.
+    Output contains only call IDs, stored call arguments, and stored returned values (no raw rows).
+    """
+    sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
+    included_ids: list[int] = []
+    ignored_ids: list[Any] = []
+    seen: set[int] = set()
+    lines: list[str] = [f"Pinned ledger findings (session={sid}):"]
+
+    for raw_cid in call_ids or []:
+        if isinstance(raw_cid, bool):
+            ignored_ids.append(raw_cid)
+            continue
+        try:
+            cid = int(raw_cid)
+        except (TypeError, ValueError):
+            ignored_ids.append(raw_cid)
+            continue
+        if cid in seen:
+            continue
+        entry = _CALL_LEDGER.get_call(sid, cid)
+        if entry is None:
+            ignored_ids.append(cid)
+            continue
+        seen.add(cid)
+        included_ids.append(cid)
+        ret = entry.get("returned") or {}
+        ret_parts: list[str] = []
+        for k in ("result", "value", "timestamp", "count", "error"):
+            if k in ret and ret[k] is not None:
+                ret_parts.append(f"{k}={ret[k]}")
+        ret_str = ", ".join(ret_parts) if ret_parts else "none"
+        thresh_str = f", threshold={entry['threshold']}" if entry.get("threshold") is not None else ""
+        lines.append(
+            f"- call #{cid}: op={entry.get('op')}, stream={entry.get('stream')}, "
+            f"t_start={entry.get('t_start')}, t_end={entry.get('t_end')}{thresh_str} -> {ret_str}"
+        )
+
+    if not included_ids:
+        lines.append("- No recorded calls found in this session for the requested call IDs.")
+
+    return {
+        "session_id": sid,
+        "included_call_ids": included_ids,
+        "ignored_call_ids": ignored_ids,
+        "summary": "\n".join(lines),
+        "note": VERIFICATION_NOTE,
+    }
+
+
 @mcp.tool(app=True)
 def render_claims_demo(
     case: DemoCase = "A",
 ) -> PrefabApp | dict[str, Any]:
     """Render a deterministic Claims Ledger demo fixture on real NAB streams (case 'A', 'B', 'C', or 'D')."""
     return _render_claims_demo_view(case=case, ledger=_CALL_LEDGER)
+
+
+@mcp.tool(app=True)
+def render_investigation_board(
+    stream: str,
+    session_id: str | None = None,
+) -> PrefabApp | dict[str, Any]:
+    """Render the read-only Prefab Investigation Board for interactive exact querying and pinning."""
+    return _render_investigation_board_view(
+        stream=stream,
+        session_id=session_id,
+        ledger=_CALL_LEDGER,
+    )
 
 
 if __name__ == "__main__":

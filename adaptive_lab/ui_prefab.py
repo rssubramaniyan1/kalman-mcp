@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from prefab_ui.actions import SetState
+from prefab_ui.actions import AppendState, CallTool, PopState, SendMessage, SetState
 from prefab_ui.app import PrefabApp
 from prefab_ui.components import (
     Alert,
@@ -21,10 +21,17 @@ from prefab_ui.components import (
     CardTitle,
     Column,
     Elif,
+    Else,
+    ForEach,
+    Grid,
     H3,
     If,
+    Input,
+    Label,
     Muted,
     Row,
+    Select,
+    SelectOption,
     Table,
     TableBody,
     TableCell,
@@ -34,17 +41,18 @@ from prefab_ui.components import (
     Text,
 )
 from prefab_ui.components.charts import BarChart, ChartSeries, LineChart
+from prefab_ui.rx import ERROR, RESULT, STATE
 
 try:
-    from .benchmarks import bench_nab
+    from .benchmarks import bench_nab, bench_qa
     from .data_loaders import load_time_series
-    from .exact_ops import TS_FMT, parse_flexible_ts
-    from .provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
+    from .exact_ops import EXACT_AGG_OPS, TS_FMT, parse_flexible_ts
+    from .provenance import CallLedger, DEFAULT_SESSION_ID, VERIFICATION_NOTE, verify_answer_against_ledger
 except ImportError:
-    from benchmarks import bench_nab
+    from benchmarks import bench_nab, bench_qa
     from data_loaders import load_time_series
-    from exact_ops import TS_FMT, parse_flexible_ts
-    from provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
+    from exact_ops import EXACT_AGG_OPS, TS_FMT, parse_flexible_ts
+    from provenance import CallLedger, DEFAULT_SESSION_ID, VERIFICATION_NOTE, verify_answer_against_ledger
 
 DARK_3B1B_CSS = """
 html, body, .pf-app-root {
@@ -491,7 +499,7 @@ code, pre, .font-mono {
 
 
 def _format_ts_label(ts: datetime | float | int | str) -> str:
-    """Format a timestamp consistently for display headers and chart axes."""
+    """Format a timestamp consistently for display headers."""
     if isinstance(ts, datetime):
         return ts.strftime(TS_FMT)
     if isinstance(ts, (int, float)):
@@ -499,19 +507,56 @@ def _format_ts_label(ts: datetime | float | int | str) -> str:
     return str(ts)
 
 
+def _format_chart_tick_label(
+    ts: datetime | float | int | str,
+    *,
+    compact_year: bool = False,
+) -> str:
+    """Format a readable chart x-axis tick label so ~6 ticks fit cleanly without crowding."""
+    if isinstance(ts, datetime):
+        return ts.strftime("%m-%d %H:%M") if compact_year else ts.strftime("%Y-%m-%d %H:%M")
+    if isinstance(ts, (int, float)):
+        return f"{float(ts):g}"
+    return str(ts)
+
+
+def _format_count_share(count: Any, total_rows: int) -> str:
+    """Format a call's row count and share of the full stream (number only)."""
+    if count is None or isinstance(count, bool):
+        return "—"
+    try:
+        c_int = int(count)
+    except (TypeError, ValueError):
+        return str(count)
+    if total_rows <= 0:
+        return f"{c_int:,}"
+    pct = (100.0 * c_int) / float(total_rows)
+    return f"{c_int:,} of {total_rows:,} ({pct:.1f}% of stream)"
+
+
 def _downsample_chart_rows(
     timestamps: list[datetime] | list[float],
     values: list[float],
     *,
-    max_points: int = 320,
+    max_points: int = 240,
+    compact_ticks: bool = False,
 ) -> list[dict[str, Any]]:
     """Build chart rows (`t`, `value`), preserving endpoints and downsampling long streams cleanly."""
     n = min(len(timestamps), len(values))
     if n == 0:
         return []
+    same_year = (
+        compact_ticks
+        and isinstance(timestamps[0], datetime)
+        and isinstance(timestamps[n - 1], datetime)
+        and timestamps[0].year == timestamps[n - 1].year
+    )
     if n <= max_points:
         return [
-            {"t": _format_ts_label(timestamps[i]), "value": round(float(values[i]), 6)}
+            {
+                "t": _format_chart_tick_label(timestamps[i], compact_year=same_year),
+                "value": round(float(values[i]), 6),
+            }
             for i in range(n)
         ]
 
@@ -532,7 +577,10 @@ def _downsample_chart_rows(
 
     ordered = sorted(indices)
     return [
-        {"t": _format_ts_label(timestamps[i]), "value": round(float(values[i]), 6)}
+        {
+            "t": _format_chart_tick_label(timestamps[i], compact_year=same_year),
+            "value": round(float(values[i]), 6),
+        }
         for i in ordered
     ]
 
@@ -617,23 +665,11 @@ def _resolve_stream_for_ledger(
         )
 
     nab_root = bench_nab.resolve_nab_dir()
-    expected_labels = nab_root / "labels" / "combined_windows.json"
     expected_csv = nab_root / "data" / clean_stream.lstrip("/")
     try:
         nab_st = bench_nab.load_nab_stream(clean_stream)
     except FileNotFoundError as exc:
-        expected_loc = str(expected_labels if not expected_labels.exists() else expected_csv)
-        return None, None, None, {
-            "error": "NAB_DATA_NOT_FOUND",
-            "stream": clean_stream,
-            "expected_location": expected_loc,
-            "env_var": bench_nab.NAB_DIR_ENV_VAR,
-            "how_to_set": (
-                f"Clone numenta/NAB (`git clone --depth 1 https://github.com/numenta/NAB.git {nab_root}`) "
-                f"or set the {bench_nab.NAB_DIR_ENV_VAR} environment variable to an existing NAB checkout."
-            ),
-            "message": str(exc),
-        }
+        return None, None, None, bench_nab.build_missing_nab_error(clean_stream, exc)
 
     vals = [float(v) for v in nab_st.values.tolist()]
     if not nab_st.timestamps or not vals:
@@ -724,7 +760,7 @@ def render_claims_ledger(
     row_count = len(values)
     t_first = _format_ts_label(timestamps[0])
     t_last = _format_ts_label(timestamps[-1])
-    main_chart_rows = _downsample_chart_rows(timestamps, values, max_points=320)
+    main_chart_rows = _downsample_chart_rows(timestamps, values, max_points=240, compact_ticks=False)
     claim_results: list[dict[str, Any]] = list(verification.get("claims") or [])
     unclaimed_numbers: list[Any] = list(verification.get("unclaimed_numbers") or [])
     fixed_note = str(verification.get("note") or "")
@@ -774,11 +810,10 @@ def render_claims_ledger(
                         )
                     ],
                     x_axis="t",
-                    x_axis_label="Timestamp",
                     y_axis_label="Value",
-                    height=260,
+                    height=240,
                     show_dots=False,
-                    show_legend=True,
+                    show_legend=False,
                     show_grid=True,
                 )
 
@@ -963,9 +998,7 @@ def render_claims_ledger(
                                                                 )
                                                             with TableCell():
                                                                 Text(
-                                                                    str(call_count)
-                                                                    if call_count is not None
-                                                                    else "—",
+                                                                    _format_count_share(call_count, row_count),
                                                                     code=True,
                                                                 )
                                                             with TableCell():
@@ -976,12 +1009,15 @@ def render_claims_ledger(
                                                     timestamps, values, call_t0, call_t1
                                                 )
                                                 sub_rows = _downsample_chart_rows(
-                                                    sub_ts, sub_vals, max_points=260
+                                                    sub_ts,
+                                                    sub_vals,
+                                                    max_points=200,
+                                                    compact_ticks=True,
                                                 )
                                                 if sub_rows:
                                                     Muted(
                                                         f"Query Range Slice for Call #{entry['call_id']}: "
-                                                        f"{call_t0} to {call_t1} ({len(sub_vals):,} readings in slice)",
+                                                        f"{call_t0} to {call_t1} ({_format_count_share(len(sub_vals), row_count)})",
                                                         code=True,
                                                     )
                                                     LineChart(
@@ -994,11 +1030,10 @@ def render_claims_ledger(
                                                             )
                                                         ],
                                                         x_axis="t",
-                                                        x_axis_label="Slice Timestamp",
                                                         y_axis_label="Value",
-                                                        height=190,
+                                                        height=180,
                                                         show_dots=False,
-                                                        show_legend=True,
+                                                        show_legend=False,
                                                         show_grid=True,
                                                     )
                                                 else:
@@ -1011,6 +1046,294 @@ def render_claims_ledger(
         view=view,
         state={"selected_claim": 0},
         title=f"Claims Ledger · {resolved_stream}",
+        mode="dark",
+        css_class="dark bg-[#0A0A0A] text-slate-100",
+        css=[CLAIMS_LEDGER_CSS],
+    )
+
+
+def render_investigation_board(
+    stream: str,
+    session_id: str | None = None,
+    *,
+    ledger: CallLedger | None = None,
+) -> PrefabApp | dict[str, Any]:
+    """Render the read-only Prefab Investigation Board for interactive exact querying and pinning.
+
+    - Reuses `bench_nab.load_nab_stream` (no hardcoded paths) and `bench_qa.build_windowed_gaussian_packet`
+      for left-rail candidate detector flags.
+    - Calls READ-ONLY server tools only (`exact_aggregate`, `pinned_summary`), explicitly passing
+      the board's `session_id` so every UI-triggered query is logged in that session's ledger.
+    - Never fakes chart brushing or range highlighting.
+    """
+    resolved_stream, timestamps, values, err = _resolve_stream_for_ledger(stream)
+    if err is not None or resolved_stream is None or timestamps is None or values is None:
+        return err or bench_nab.build_missing_nab_error(stream)
+
+    sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
+    row_count = len(values)
+    t_first = _format_ts_label(timestamps[0])
+    t_last = _format_ts_label(timestamps[-1])
+    main_chart_rows = _downsample_chart_rows(timestamps, values, max_points=240, compact_ticks=False)
+
+    # Extract detector flags using existing bench_qa.build_windowed_gaussian_packet when stream is a NAB stream
+    detector_windows: list[tuple[str, dict[str, Any]]] = []
+    if not resolved_stream.startswith("preset:"):
+        try:
+            nab_st = bench_nab.load_nab_stream(resolved_stream)
+            _, windows_by_id = bench_qa.build_windowed_gaussian_packet(nab_st)
+            detector_windows = list(windows_by_id.items())
+        except FileNotFoundError:
+            detector_windows = []
+
+    card_cls = "pf-card bg-[#111318] border border-[#334155] text-slate-100"
+
+    with Column(gap=4, css_class="bg-[#0A0A0A] text-slate-100 p-4") as view:
+        # 1. Header: stream, time span, rows, session id
+        with Column(gap=1):
+            with Row(gap=2, align="center", justify="between"):
+                H3(f"Investigation Board · {resolved_stream}", code=True)
+                with Row(gap=2):
+                    Badge(f"{row_count:,} rows", variant="secondary")
+                    Badge(f"session: {sid}", variant="outline")
+            Muted(f"Time span: {t_first} to {t_last}  |  Total readings: {row_count:,}", code=True)
+
+        # 2. Fixed VERIFICATION_NOTE — always visible
+        with Alert(variant="info"):
+            AlertTitle("Provenance Scope")
+            AlertDescription(VERIFICATION_NOTE)
+
+        # 3. Main workspace: Left rail (Detector flags) + Right workspace (Chart, Query bar, Pinned findings)
+        with Grid(columns=["320px", 1], gap=4):
+            # Left rail: Detector flags
+            with Card(css_class=card_cls):
+                with CardHeader():
+                    CardTitle("Detector flags (not confirmed anomalies)")
+                    CardDescription(
+                        "Windowed Gaussian candidate ranges. Select a flag to populate t_start and t_end."
+                    )
+                with CardContent():
+                    with Column(gap=2):
+                        Button(
+                            "Full stream range",
+                            size="sm",
+                            variant="outline",
+                            on_click=[
+                                SetState("t_start", t_first),
+                                SetState("t_end", t_last),
+                                SetState("selected_flag", ""),
+                            ],
+                        )
+                        if not detector_windows:
+                            Muted("No detector flags exceeded threshold on this stream.")
+                        else:
+                            for wid, win in detector_windows:
+                                w_t0 = str(win["t0"])
+                                w_t1 = str(win["t1"])
+                                w_z = float(win["z_peak"])
+                                w_dir = str(win["dir"])
+                                w_dur = int(win["dur"])
+                                with Card(css_class=card_cls):
+                                    with CardContent():
+                                        with Column(gap=1):
+                                            with Row(gap=2, align="center", justify="between"):
+                                                Badge(f"{wid} · z={w_z:+.2f}", variant="warning")
+                                                Badge(f"{w_dir} · {w_dur} pts", variant="outline")
+                                            Muted(f"{w_t0} to {w_t1}", code=True)
+                                            Button(
+                                                f"Use {wid} range",
+                                                size="sm",
+                                                variant="secondary",
+                                                on_click=[
+                                                    SetState("t_start", w_t0),
+                                                    SetState("t_end", w_t1),
+                                                    SetState("selected_flag", wid),
+                                                ],
+                                            )
+
+            # Right column: Stream chart + Query bar + Pinned findings
+            with Column(gap=4):
+                # Stream chart
+                with Card(css_class=card_cls):
+                    with CardHeader():
+                        CardTitle(f"Stream Overview · {resolved_stream}")
+                        CardDescription(
+                            f"Full range {t_first} to {t_last} ({row_count:,} raw readings"
+                            + (
+                                f", plotted at {len(main_chart_rows)} points"
+                                if len(main_chart_rows) < row_count
+                                else ""
+                            )
+                            + ")"
+                        )
+                    with CardContent():
+                        LineChart(
+                            data=main_chart_rows,
+                            series=[
+                                ChartSeries(
+                                    data_key="value",
+                                    label=resolved_stream,
+                                    color="#38bdf8",
+                                )
+                            ],
+                            x_axis="t",
+                            y_axis_label="Value",
+                            height=240,
+                            show_dots=False,
+                            show_legend=False,
+                            show_grid=True,
+                        )
+
+                # Query bar (read-only exact_aggregate)
+                with Card(css_class=card_cls):
+                    with CardHeader():
+                        CardTitle("Exact Query Bar")
+                        CardDescription(
+                            f"Runs read-only exact_aggregate on raw data and logs every call to session '{sid}'."
+                        )
+                    with CardContent():
+                        with Column(gap=3):
+                            with Grid(columns=2, gap=3):
+                                with Column(gap=1):
+                                    Label("t_start")
+                                    t0_inp = Input(
+                                        name="t_start",
+                                        value=t_first,
+                                        placeholder="YYYY-MM-DD HH:MM:SS",
+                                    )
+                                with Column(gap=1):
+                                    Label("t_end")
+                                    t1_inp = Input(
+                                        name="t_end",
+                                        value=t_last,
+                                        placeholder="YYYY-MM-DD HH:MM:SS",
+                                    )
+
+                            with Grid(columns=2, gap=3):
+                                with Column(gap=1):
+                                    Label("op")
+                                    op_sel = Select(name="op", value="median", placeholder="Select op...")
+                                    with op_sel:
+                                        for op_name in EXACT_AGG_OPS:
+                                            SelectOption(op_name, value=op_name)
+                                with Column(gap=1):
+                                    Label("threshold (optional)")
+                                    thresh_inp = Input(
+                                        name="threshold",
+                                        value="",
+                                        placeholder="Required for count_above / crossings_above",
+                                    )
+
+                            with Row(gap=2, align="center", justify="between"):
+                                Muted(f"Target session: {sid}", code=True)
+                                Button(
+                                    "Compute exact",
+                                    variant="default",
+                                    on_click=CallTool(
+                                        "exact_aggregate",
+                                        arguments={
+                                            "stream": resolved_stream,
+                                            "op": op_sel.rx,
+                                            "t_start": t0_inp.rx,
+                                            "t_end": t1_inp.rx,
+                                            "threshold": thresh_inp.rx,
+                                            "session_id": sid,
+                                            "raise_on_error": True,
+                                        },
+                                        on_success=[
+                                            SetState("query_error", ""),
+                                            AppendState("pinned", RESULT),
+                                            AppendState("pinned_ids", RESULT.call_id),
+                                        ],
+                                        on_error=SetState("query_error", ERROR),
+                                    ),
+                                )
+
+                            with If("query_error"):
+                                with Alert(variant="destructive"):
+                                    AlertTitle("Query Error")
+                                    AlertDescription("{{ query_error }}")
+
+                # Pinned findings + Explain pinned findings
+                with Card(css_class=card_cls):
+                    with CardHeader():
+                        with Row(gap=2, align="center", justify="between"):
+                            with Column(gap=1):
+                                CardTitle("Pinned Findings")
+                                CardDescription(
+                                    "Each pinned card comes directly from an exact_aggregate call in this session ledger."
+                                )
+                            Button(
+                                "Explain pinned findings",
+                                variant="secondary",
+                                disabled=STATE.pinned.length() == 0,
+                                on_click=CallTool(
+                                    "pinned_summary",
+                                    arguments={
+                                        "session_id": sid,
+                                        "call_ids": "{{ pinned_ids }}",
+                                    },
+                                    on_success=[
+                                        SetState("query_error", ""),
+                                        SetState("last_summary", RESULT.summary),
+                                        SendMessage("{{ $result.summary }}"),
+                                    ],
+                                    on_error=SetState("query_error", ERROR),
+                                ),
+                            )
+                    with CardContent():
+                        with Column(gap=3):
+                            with If(STATE.pinned.length() == 0):
+                                Muted("No pinned findings yet. Pick a range or detector flag and click Compute exact.")
+                            with Else():
+                                with ForEach("pinned") as (idx, card):
+                                    with Card(css_class=card_cls):
+                                        with CardContent():
+                                            with Column(gap=2):
+                                                with Row(gap=2, align="center", justify="between"):
+                                                    with Row(gap=2, align="center"):
+                                                        Badge(f"Call #{card.call_id}", variant="info")
+                                                        Badge(card.op, variant="outline")
+                                                        Text(f"result={card.result}", code=True)
+                                                    Button(
+                                                        "Remove",
+                                                        size="sm",
+                                                        variant="ghost",
+                                                        on_click=[
+                                                            PopState("pinned", idx),
+                                                            PopState("pinned_ids", idx),
+                                                        ],
+                                                    )
+                                                Text(
+                                                    f"Range: {card.t_start} to {card.t_end}",
+                                                    code=True,
+                                                )
+                                                Muted(
+                                                    f"Count: {card.count} of {row_count:,} ({card.share_pct}% of stream)",
+                                                    code=True,
+                                                )
+
+                            with If("last_summary"):
+                                with Card(css_class=card_cls):
+                                    with CardHeader():
+                                        CardTitle("Last Ledger Summary Sent")
+                                    with CardContent():
+                                        Text("{{ last_summary }}", code=True)
+
+    return PrefabApp(
+        view=view,
+        state={
+            "t_start": t_first,
+            "t_end": t_last,
+            "op": "median",
+            "threshold": "",
+            "selected_flag": "",
+            "query_error": "",
+            "pinned": [],
+            "pinned_ids": [],
+            "last_summary": "",
+        },
+        title=f"Investigation Board · {resolved_stream}",
         mode="dark",
         css_class="dark bg-[#0A0A0A] text-slate-100",
         css=[CLAIMS_LEDGER_CSS],

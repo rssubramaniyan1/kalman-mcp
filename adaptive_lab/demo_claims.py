@@ -40,21 +40,7 @@ DEFAULT_DEMO_STREAM = "realTraffic/occupancy_t4013.csv"
 
 
 def _missing_nab_error(stream: str, exc: FileNotFoundError) -> dict[str, Any]:
-    nab_root = bench_nab.resolve_nab_dir()
-    expected_labels = nab_root / "labels" / "combined_windows.json"
-    expected_csv = nab_root / "data" / stream.lstrip("/")
-    expected_loc = str(expected_labels if not expected_labels.exists() else expected_csv)
-    return {
-        "error": "NAB_DATA_NOT_FOUND",
-        "stream": stream,
-        "expected_location": expected_loc,
-        "env_var": bench_nab.NAB_DIR_ENV_VAR,
-        "how_to_set": (
-            f"Clone numenta/NAB (`git clone --depth 1 https://github.com/numenta/NAB.git {nab_root}`) "
-            f"or set the {bench_nab.NAB_DIR_ENV_VAR} environment variable to an existing NAB checkout."
-        ),
-        "message": str(exc),
-    }
+    return bench_nab.build_missing_nab_error(stream, exc)
 
 
 def _load_minimax_q164_calls() -> tuple[str, list[dict[str, Any]], float]:

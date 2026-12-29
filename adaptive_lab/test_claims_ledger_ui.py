@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fastmcp.exceptions import ToolError
 from prefab_ui.app import PrefabApp
 
 try:
@@ -171,6 +173,10 @@ def test_demo_cases_render_with_expected_statuses_and_word_ban() -> None:
     _collect_badges(wire_d, badges_d)
     assert any(lbl == "verified" for lbl, _ in badges_d)
     assert any(demo_claims.DEMO_D_CAPTION in txt for txt in vis_d)
+    # Phase 3 Part 1a: share of stream next to count (322/2500 = 12.9%, 492/2500 = 19.7%)
+    joined_d = "\n".join(vis_d)
+    assert "322 of 2,500 (12.9% of stream)" in joined_d
+    assert "492 of 2,500 (19.7% of stream)" in joined_d
 
 
 def test_missing_nab_data_returns_structured_error_not_exception_or_empty_view(
@@ -245,3 +251,140 @@ def test_render_claims_ledger_uses_default_session_and_supports_multiple_claims_
         assert wire["state"]["selected_claim"] == 0
     finally:
         server._CALL_LEDGER.clear(provenance.DEFAULT_SESSION_ID)
+
+
+def _collect_actions(node: Any, out: list[dict[str, Any]]) -> None:
+    """Recursively collect all Prefab action dicts (`action` key present) in a wire tree."""
+    if isinstance(node, dict):
+        if isinstance(node.get("action"), str):
+            out.append(node)
+        for v in node.values():
+            if isinstance(v, (dict, list)):
+                _collect_actions(v, out)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_actions(item, out)
+
+
+def test_server_exact_aggregate_returns_nab_data_not_found_when_nab_dir_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """When NAB_DIR points to an empty temp dir, server.exact_aggregate returns NAB_DATA_NOT_FOUND with next_step."""
+    empty_dir = tmp_path / "empty_nab"
+    empty_dir.mkdir()
+    monkeypatch.setenv(bench_nab.NAB_DIR_ENV_VAR, str(empty_dir))
+
+    res = server.exact_aggregate(
+        op="median",
+        stream="realTraffic/occupancy_t4013.csv",
+        session_id="missing_nab_agg",
+    )
+    assert isinstance(res, dict)
+    assert res["error"] == "NAB_DATA_NOT_FOUND"
+    assert str(empty_dir) in res["expected_location"]
+    assert bench_nab.NAB_DIR_ENV_VAR in res["next_step"]
+    assert bench_nab.NAB_DIR_ENV_VAR in res["how_to_set"]
+
+    # With raise_on_error=True (used by Investigation Board UI), raises ToolError with message + Next step
+    with pytest.raises(ToolError) as exc_info:
+        server.exact_aggregate(
+            op="median",
+            stream="realTraffic/occupancy_t4013.csv",
+            session_id="missing_nab_agg",
+            raise_on_error=True,
+        )
+    assert "NAB_DATA_NOT_FOUND" in str(exc_info.value)
+    assert "Next step:" in str(exc_info.value)
+
+
+def test_pinned_summary_reads_strictly_from_ledger_and_ignores_unknown_ids() -> None:
+    """pinned_summary ignores unknown call IDs, has no client value parameters, and emits no raw rows."""
+    _require_nab_available()
+    sig_params = list(inspect.signature(server.pinned_summary).parameters.keys())
+    assert sig_params == ["session_id", "call_ids"]
+
+    sid = "pinned_summary_unit"
+    server._CALL_LEDGER.clear(sid)
+    try:
+        c1 = server.exact_aggregate(
+            op="median",
+            stream="realTraffic/occupancy_t4013.csv",
+            t_start="2015-09-01 11:30:00",
+            t_end="2015-09-04 04:52:00",
+            session_id=sid,
+        )
+        c2 = server.exact_aggregate(
+            op="max",
+            stream="realTraffic/occupancy_t4013.csv",
+            t_start="2015-09-16 16:35:00",
+            t_end="2015-09-17 16:24:00",
+            session_id=sid,
+        )
+        out = server.pinned_summary(
+            session_id=sid,
+            call_ids=[c1["call_id"], 99999, c2["call_id"], c1["call_id"], -5],
+        )
+        assert out["session_id"] == sid
+        assert out["included_call_ids"] == [c1["call_id"], c2["call_id"]]
+        assert 99999 in out["ignored_call_ids"]
+        assert -5 in out["ignored_call_ids"]
+        summary_txt = out["summary"]
+        assert f"call #{c1['call_id']}" in summary_txt
+        assert f"call #{c2['call_id']}" in summary_txt
+        assert "99999" not in summary_txt
+        assert str(c1["result"]) in summary_txt
+        assert str(c2["result"]) in summary_txt
+        assert out["note"] == provenance.VERIFICATION_NOTE
+
+        # Word/symbol ban on pinned_summary output
+        low = summary_txt.lower()
+        for phrase in _BANNED_PHRASES:
+            assert phrase not in low
+        for sym in _BANNED_SYMBOLS:
+            assert sym not in summary_txt
+    finally:
+        server._CALL_LEDGER.clear(sid)
+
+
+def test_investigation_board_renders_with_calltool_sendmessage_detector_flags_and_word_ban() -> None:
+    """Investigation board renders for a real NAB stream, wires read-only CallTool + SendMessage, and passes word ban."""
+    _require_nab_available()
+    sid = "board_smoke_session"
+    app = server.render_investigation_board(
+        stream="realTraffic/occupancy_t4013.csv",
+        session_id=sid,
+    )
+    assert isinstance(app, PrefabApp)
+    vis = _assert_word_ban_and_fixed_note(app)
+    assert any(txt == "Detector flags (not confirmed anomalies)" for txt in vis)
+
+    wire = app.to_json()
+    actions: list[dict[str, Any]] = []
+    _collect_actions(wire, actions)
+
+    # Verify CallTool -> exact_aggregate (with explicit session_id) and pinned_summary -> SendMessage
+    tool_calls = [a for a in actions if a.get("action") == "toolCall"]
+    tool_names = {a.get("tool") for a in tool_calls}
+    assert "exact_aggregate" in tool_names
+    assert "pinned_summary" in tool_names
+    # Strictly read-only tools only: never reference mutating profile tools
+    assert "manage_filter_profiles" not in tool_names
+
+    exact_calls = [a for a in tool_calls if a.get("tool") == "exact_aggregate"]
+    assert exact_calls[0]["arguments"]["session_id"] == sid
+    assert exact_calls[0]["arguments"]["stream"] == "realTraffic/occupancy_t4013.csv"
+
+    send_msgs = [a for a in actions if a.get("action") == "sendMessage"]
+    assert len(send_msgs) == 1
+    assert "{{ $result.summary }}" in str(send_msgs[0].get("content"))
+
+    # Verify PopState exists for removing pinned cards
+    pop_actions = [a for a in actions if a.get("action") == "popState"]
+    assert any(a.get("key") == "pinned" for a in pop_actions)
+
+    # Verify Select contains all 9 valid ops
+    wire_str = str(wire)
+    for op_name in ("min", "max", "mean", "median", "count", "count_above", "crossings_above", "argmax", "argmin"):
+        assert f"'value': '{op_name}'" in wire_str
+

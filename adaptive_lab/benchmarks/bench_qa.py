@@ -5210,7 +5210,7 @@ def main() -> None:
         default="lookup",
         help="Benchmark task: 'lookup' (239 templated QA questions) or 'discovery' (31 real streams top-5 unusual regions).",
     )
-    parser.add_argument("--nab-dir", type=Path, default=Path("/tmp/NAB"), help="Path to local numenta/NAB clone.")
+    parser.add_argument("--nab-dir", type=Path, default=bench_nab.resolve_nab_dir(), help="Path to local numenta/NAB clone (default: $NAB_DIR or /tmp/NAB).")
     parser.add_argument("--answer-key", type=Path, default=DEFAULT_ANSWER_KEY_PATH, help="Locked answer key JSON path.")
     parser.add_argument(
         "--results-out",

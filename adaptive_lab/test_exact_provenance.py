@@ -55,10 +55,10 @@ def test_shared_exact_aggregate_matches_pre_refactor_across_30_plus_cases() -> N
     """Compare shared `exact_ops.compute_exact_aggregate` against the ORIGINAL `execute_exact_aggregate`
     loaded directly from `git show a232871~1:adaptive_lab/benchmarks/bench_qa.py` across 45 answer-key cases.
     """
-    nab_dir = Path("/tmp/NAB")
+    nab_dir = bench_nab.resolve_nab_dir()
     ak_path = Path(__file__).resolve().parent / "benchmarks" / "qa_answer_key.json"
-    if not nab_dir.exists() or not ak_path.exists():
-        pytest.skip("Local /tmp/NAB clone or qa_answer_key.json not present.")
+    if not (nab_dir / "labels" / "combined_windows.json").exists() or not ak_path.exists():
+        pytest.skip(f"Local NAB clone ({nab_dir}) or qa_answer_key.json not present.")
 
     orig_bench_qa = _load_original_bench_qa_from_git("a232871~1")
     all_streams = bench_nab.load_nab_corpus(nab_dir)[0]

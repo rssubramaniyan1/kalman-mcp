@@ -90,6 +90,38 @@ def resolve_nab_dir(nab_dir: Path | str | None = None) -> Path:
     return DEFAULT_NAB_DIR
 
 
+def build_missing_nab_error(
+    stream: str,
+    exc: FileNotFoundError | None = None,
+    *,
+    nab_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Return the canonical structured `NAB_DATA_NOT_FOUND` error shared across UI and server tools."""
+    nab_root = resolve_nab_dir(nab_dir)
+    clean_stream = str(stream or "").strip()
+    expected_labels = nab_root / "labels" / "combined_windows.json"
+    expected_csv = nab_root / "data" / clean_stream.lstrip("/") if clean_stream else nab_root / "data"
+    expected_loc = str(expected_labels if not expected_labels.exists() else expected_csv)
+    how_to_set = (
+        f"Clone numenta/NAB (`git clone --depth 1 https://github.com/numenta/NAB.git {nab_root}`) "
+        f"or set the {NAB_DIR_ENV_VAR} environment variable to an existing NAB checkout."
+    )
+    msg = (
+        str(exc)
+        if exc is not None
+        else f"NAB stream '{clean_stream}' could not be loaded from '{expected_loc}'."
+    )
+    return {
+        "error": "NAB_DATA_NOT_FOUND",
+        "stream": clean_stream,
+        "expected_location": expected_loc,
+        "env_var": NAB_DIR_ENV_VAR,
+        "how_to_set": how_to_set,
+        "next_step": how_to_set,
+        "message": msg,
+    }
+
+
 def load_nab_stream(rel_path: str, nab_dir: Path | str | None = None) -> NABStream:
     """Load a single NAB stream by relative path (e.g. `realTraffic/occupancy_t4013.csv`).
 
@@ -592,8 +624,8 @@ def main() -> None:
     parser.add_argument(
         "--nab-dir",
         type=Path,
-        default=Path("/tmp/NAB"),
-        help="Path to a local clone of https://github.com/numenta/NAB (default: /tmp/NAB).",
+        default=resolve_nab_dir(),
+        help="Path to a local clone of https://github.com/numenta/NAB (default: $NAB_DIR or /tmp/NAB).",
     )
     args = parser.parse_args()
     markdown = run_benchmark(args.nab_dir)

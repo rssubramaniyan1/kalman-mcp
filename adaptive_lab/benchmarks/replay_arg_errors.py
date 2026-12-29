@@ -148,10 +148,11 @@ def analyze_file(path: Path, streams_by_rel: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_replay(
-    nab_dir: Path = Path("/tmp/NAB"),
+    nab_dir: Path | None = None,
     paths: tuple[Path, ...] = DEFAULT_RESULT_FILES,
 ) -> str:
-    all_streams = bench_nab.load_nab_corpus(nab_dir)[0]
+    resolved_nab_dir = bench_nab.resolve_nab_dir(nab_dir)
+    all_streams = bench_nab.load_nab_corpus(resolved_nab_dir)[0]
     streams_by_rel = {st.rel_path: st for st in all_streams}
 
     lines: list[str] = [
@@ -195,7 +196,12 @@ def run_replay(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Offline replay of C9/C10/C11 calls through exact_ops validators.")
-    parser.add_argument("--nab-dir", type=Path, default=Path("/tmp/NAB"), help="Path to local numenta/NAB clone.")
+    parser.add_argument(
+        "--nab-dir",
+        type=Path,
+        default=bench_nab.resolve_nab_dir(),
+        help="Path to local numenta/NAB clone (default: $NAB_DIR or /tmp/NAB).",
+    )
     args = parser.parse_args()
     print(run_replay(nab_dir=args.nab_dir))
 
