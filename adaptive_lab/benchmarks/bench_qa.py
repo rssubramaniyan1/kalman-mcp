@@ -39,6 +39,7 @@ import random
 import re
 import statistics
 import sys
+import threading
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -83,6 +84,41 @@ CONDITIONS: tuple[tuple[str, str], ...] = (
     ("bucketed_plus_inspect", "7. Bucketed aggregates + inspect_window"),
     ("hybrid_post_hoc", "8. Hybrid: DRIFT+WIN+buckets (post-hoc design)"),
 )
+CONDITION_NUM_TO_KEY: dict[str, str] = {
+    str(idx): ck for idx, (ck, _) in enumerate(CONDITIONS, start=1)
+}
+CONDITION_KEY_TO_LABEL: dict[str, str] = dict(CONDITIONS)
+
+
+def parse_conditions_arg(raw: str | None) -> list[tuple[str, str]]:
+    """Parse --conditions LIST (e.g. '2,3,5,7') into ordered (key, label) pairs."""
+    if raw is None or not raw.strip():
+        return list(CONDITIONS)
+    selected: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        tok = part.strip()
+        if not tok:
+            continue
+        low = tok.lower()
+        num_tok = low[1:] if low.startswith("c") and low[1:].isdigit() else low
+        if num_tok in CONDITION_NUM_TO_KEY:
+            ck = CONDITION_NUM_TO_KEY[num_tok]
+        elif low in CONDITION_KEY_TO_LABEL:
+            ck = low
+        else:
+            valid_nums = ",".join(CONDITION_NUM_TO_KEY.keys())
+            valid_keys = ", ".join(CONDITION_KEY_TO_LABEL.keys())
+            raise ValueError(
+                f"Unknown condition '{tok}' in --conditions. "
+                f"Use numbers ({valid_nums}) or keys ({valid_keys})."
+            )
+        if ck not in seen:
+            seen.add(ck)
+            selected.append((ck, CONDITION_KEY_TO_LABEL[ck]))
+    if not selected:
+        raise ValueError("--conditions produced an empty list; provide e.g. --conditions 2,3,5,7.")
+    return selected
 
 # Conservative known context limits (prompt + completion) so Condition 1 never silently truncates
 MODEL_CONTEXT_LIMITS: tuple[tuple[str, int], ...] = (
@@ -1555,6 +1591,27 @@ def resolve_llm_config(
     )
 
 
+QUOTA_EXHAUSTED_MSG = "QUOTA EXHAUSTED, rerun with --resume"
+QUOTA_ERROR_KEYWORDS: tuple[str, ...] = (
+    "insufficient_quota",
+    "quota_exceeded",
+    "quota exceeded",
+    "exceeded your current quota",
+    "out of credits",
+    "insufficient credits",
+    "insufficient_credits",
+    "insufficient balance",
+    "credit balance",
+    "payment required",
+    "billing hard limit",
+    "spending limit",
+    "account balance",
+    "no remaining credits",
+    "credits exhausted",
+    "exhausted your quota",
+)
+
+
 def _is_context_overflow_error(status_code: int, body_text: str) -> bool:
     low = body_text.lower()
     return status_code in (400, 413) and any(
@@ -1570,6 +1627,63 @@ def _is_context_overflow_error(status_code: int, body_text: str) -> bool:
     )
 
 
+def _is_quota_or_credit_error(status_code: int | None, body_text: str) -> bool:
+    if status_code == 402:
+        return True
+    low = (body_text or "").lower()
+    if any(kw in low for kw in QUOTA_ERROR_KEYWORDS):
+        return True
+    if status_code in (400, 403, 429) and (
+        ("quota" in low and any(w in low for w in ("exceed", "limit", "exhaust", "insufficient", "deplet")))
+        or ("credit" in low and any(w in low for w in ("insufficient", "exhaust", "deplet", "balance", "zero", "out of")))
+    ):
+        return True
+    return False
+
+
+def _extract_http_error_kind_and_msg(status_code: int, body_text: str) -> tuple[str, str]:
+    """Return a stable error kind key and concise error message from an HTTP error body."""
+    msg = (body_text or "").strip()
+    err_code = ""
+    try:
+        parsed = json.loads(msg)
+        if isinstance(parsed, dict):
+            err_obj = parsed.get("error")
+            if isinstance(err_obj, dict):
+                err_code = str(err_obj.get("code") or err_obj.get("type") or "").strip()
+                msg = str(err_obj.get("message") or msg).strip()
+            elif isinstance(err_obj, str):
+                msg = err_obj.strip()
+            elif "message" in parsed:
+                msg = str(parsed["message"]).strip()
+    except Exception:
+        pass
+    clean_msg = " ".join(msg.split())[:260]
+    kind = f"HTTP {status_code}:{err_code}" if err_code else f"HTTP {status_code}"
+    return kind, clean_msg
+
+
+class _FirstErrorLogger:
+    """Thread-safe logger that prints status and message for the first API error of each kind."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._seen: set[str] = set()
+
+    def log_once(self, kind: str, status: int | str | None, message: str) -> None:
+        with self._lock:
+            if kind in self._seen:
+                return
+            self._seen.add(kind)
+        status_str = f"HTTP {status}" if isinstance(status, int) else str(status or kind)
+        clean_msg = " ".join((message or "").split())[:280]
+        print(
+            f"[API ERROR ({kind})] status={status_str} | {clean_msg}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 def _post_with_retry(
     client: httpx.Client,
     url: str,
@@ -1577,25 +1691,64 @@ def _post_with_retry(
     headers: dict[str, str],
     body: dict[str, Any],
     max_retries: int = 4,
-) -> tuple[httpx.Response | None, str | None]:
-    """POST with exponential backoff on HTTP 429/5xx or transient transport/timeout errors."""
+    error_logger: _FirstErrorLogger | None = None,
+    stop_event: threading.Event | None = None,
+) -> tuple[httpx.Response | None, str | None, bool]:
+    """POST with exponential backoff on HTTP 429/5xx or transient errors.
+
+    Returns (response, error_message, quota_exhausted).
+    Immediately stops without retry on HTTP 402 or quota/credit errors.
+    """
     last_err: str | None = None
     for attempt in range(max_retries + 1):
+        if stop_event is not None and stop_event.is_set():
+            return None, "Aborted after quota exhaustion", True
         try:
             resp = client.post(url, headers=headers, json=body)
-            if resp.status_code in (429, 500, 502, 503, 504) and attempt < max_retries:
-                retry_after = resp.headers.get("retry-after")
-                delay = float(retry_after) if retry_after and retry_after.replace(".", "", 1).isdigit() else (1.5 * (2**attempt))
-                time.sleep(min(delay, 30.0))
-                continue
-            return resp, None
+            if resp.status_code >= 400:
+                kind, clean_msg = _extract_http_error_kind_and_msg(resp.status_code, resp.text)
+                if _is_quota_or_credit_error(resp.status_code, resp.text):
+                    if error_logger is not None:
+                        error_logger.log_once(kind, resp.status_code, clean_msg)
+                    if stop_event is not None:
+                        stop_event.set()
+                    return resp, f"HTTP {resp.status_code}: {clean_msg}", True
+                if resp.status_code in (429, 500, 502, 503, 504):
+                    if error_logger is not None:
+                        error_logger.log_once(kind, resp.status_code, clean_msg)
+                    if attempt < max_retries:
+                        retry_after = resp.headers.get("retry-after")
+                        delay = (
+                            float(retry_after)
+                            if retry_after and retry_after.replace(".", "", 1).isdigit()
+                            else (1.5 * (2**attempt))
+                        )
+                        delay = min(delay, 30.0)
+                        if stop_event is not None:
+                            if stop_event.wait(timeout=delay):
+                                return None, "Aborted after quota exhaustion", True
+                        else:
+                            time.sleep(delay)
+                        continue
+                elif not _is_context_overflow_error(resp.status_code, resp.text):
+                    if error_logger is not None:
+                        error_logger.log_once(kind, resp.status_code, clean_msg)
+            return resp, None, False
         except (httpx.TimeoutException, httpx.TransportError) as exc:
-            last_err = f"{type(exc).__name__}: {exc}"
+            kind = type(exc).__name__
+            last_err = f"{kind}: {exc}"
+            if error_logger is not None:
+                error_logger.log_once(kind, kind, str(exc))
             if attempt < max_retries:
-                time.sleep(min(1.5 * (2**attempt), 20.0))
+                delay = min(1.5 * (2**attempt), 20.0)
+                if stop_event is not None:
+                    if stop_event.wait(timeout=delay):
+                        return None, "Aborted after quota exhaustion", True
+                else:
+                    time.sleep(delay)
                 continue
-            return None, last_err
-    return None, last_err or "Unknown transport error"
+            return None, last_err, False
+    return None, last_err or "Unknown transport error", False
 
 
 def _call_llm_single_question(
@@ -1612,6 +1765,8 @@ def _call_llm_single_question(
     system_prompt: str = SYSTEM_PROMPT,
     max_output_tokens: int = 16000,
     max_tool_turns: int = 5,
+    error_logger: _FirstErrorLogger | None = None,
+    stop_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     total_prompt_tok = 0
     total_completion_tok = 0
@@ -1622,6 +1777,25 @@ def _call_llm_single_question(
     allow_window_id = tool_mode == "full"
     anthropic_tool = INSPECT_TOOL_ANTHROPIC if allow_window_id else INSPECT_TOOL_TIMERANGE_ANTHROPIC
     openai_tool = INSPECT_TOOL_OPENAI if allow_window_id else INSPECT_TOOL_TIMERANGE_OPENAI
+
+    def _err_return(
+        err_msg: str,
+        *,
+        not_runnable: bool = False,
+        quota_exhausted: bool = False,
+    ) -> dict[str, Any]:
+        return {
+            "reply": "",
+            "error": err_msg,
+            "api_error": (not not_runnable),
+            "quota_exhausted": quota_exhausted,
+            "not_runnable": not_runnable,
+            "truncated": False,
+            "finish_reason": None,
+            "prompt_tokens": total_prompt_tok,
+            "completion_tokens": total_completion_tok,
+            "tool_calls": tool_calls_log,
+        }
 
     with httpx.Client(timeout=240.0) as client:
         if provider == "anthropic":
@@ -1643,32 +1817,30 @@ def _call_llm_single_question(
                 }
                 if allow_inspect:
                     body["tools"] = [anthropic_tool]
-                resp, net_err = _post_with_retry(
-                    client, f"{base_url}/v1/messages", headers=headers, body=body
+                resp, net_err, quota_hit = _post_with_retry(
+                    client,
+                    f"{base_url}/v1/messages",
+                    headers=headers,
+                    body=body,
+                    error_logger=error_logger,
+                    stop_event=stop_event,
                 )
+                if quota_hit:
+                    return _err_return(net_err or "Quota exhausted", quota_exhausted=True)
                 if net_err is not None or resp is None:
-                    return {
-                        "reply": "",
-                        "error": net_err or "Transport error",
-                        "not_runnable": False,
-                        "truncated": False,
-                        "finish_reason": None,
-                        "prompt_tokens": total_prompt_tok,
-                        "completion_tokens": total_completion_tok,
-                        "tool_calls": tool_calls_log,
-                    }
+                    return _err_return(net_err or "Transport error")
                 if resp.status_code >= 400:
-                    return {
-                        "reply": "",
-                        "error": f"HTTP {resp.status_code}: {resp.text[:240]}",
-                        "not_runnable": _is_context_overflow_error(resp.status_code, resp.text),
-                        "truncated": False,
-                        "finish_reason": None,
-                        "prompt_tokens": total_prompt_tok,
-                        "completion_tokens": total_completion_tok,
-                        "tool_calls": tool_calls_log,
-                    }
-                data = resp.json()
+                    _, clean_msg = _extract_http_error_kind_and_msg(resp.status_code, resp.text)
+                    return _err_return(
+                        f"HTTP {resp.status_code}: {clean_msg}",
+                        not_runnable=_is_context_overflow_error(resp.status_code, resp.text),
+                    )
+                try:
+                    data = resp.json()
+                except Exception as exc:
+                    if error_logger is not None:
+                        error_logger.log_once("JSONDecodeError", "JSON", str(exc))
+                    return _err_return(f"JSONDecodeError: {exc}")
                 last_finish_reason = data.get("stop_reason")
                 usage = data.get("usage") or {}
                 total_prompt_tok += int(usage.get("input_tokens", 0))
@@ -1705,6 +1877,8 @@ def _call_llm_single_question(
             return {
                 "reply": final_text,
                 "error": None,
+                "api_error": False,
+                "quota_exhausted": False,
                 "not_runnable": False,
                 "truncated": (last_finish_reason in ("max_tokens", "length")),
                 "finish_reason": last_finish_reason,
@@ -1735,32 +1909,30 @@ def _call_llm_single_question(
             if allow_inspect:
                 body["tools"] = [openai_tool]
                 body["tool_choice"] = "auto"
-            resp, net_err = _post_with_retry(
-                client, f"{base_url}/chat/completions", headers=headers, body=body
+            resp, net_err, quota_hit = _post_with_retry(
+                client,
+                f"{base_url}/chat/completions",
+                headers=headers,
+                body=body,
+                error_logger=error_logger,
+                stop_event=stop_event,
             )
+            if quota_hit:
+                return _err_return(net_err or "Quota exhausted", quota_exhausted=True)
             if net_err is not None or resp is None:
-                return {
-                    "reply": "",
-                    "error": net_err or "Transport error",
-                    "not_runnable": False,
-                    "truncated": False,
-                    "finish_reason": None,
-                    "prompt_tokens": total_prompt_tok,
-                    "completion_tokens": total_completion_tok,
-                    "tool_calls": tool_calls_log,
-                }
+                return _err_return(net_err or "Transport error")
             if resp.status_code >= 400:
-                return {
-                    "reply": "",
-                    "error": f"HTTP {resp.status_code}: {resp.text[:240]}",
-                    "not_runnable": _is_context_overflow_error(resp.status_code, resp.text),
-                    "truncated": False,
-                    "finish_reason": None,
-                    "prompt_tokens": total_prompt_tok,
-                    "completion_tokens": total_completion_tok,
-                    "tool_calls": tool_calls_log,
-                }
-            data = resp.json()
+                _, clean_msg = _extract_http_error_kind_and_msg(resp.status_code, resp.text)
+                return _err_return(
+                    f"HTTP {resp.status_code}: {clean_msg}",
+                    not_runnable=_is_context_overflow_error(resp.status_code, resp.text),
+                )
+            try:
+                data = resp.json()
+            except Exception as exc:
+                if error_logger is not None:
+                    error_logger.log_once("JSONDecodeError", "JSON", str(exc))
+                return _err_return(f"JSONDecodeError: {exc}")
             usage = data.get("usage") or {}
             total_prompt_tok += int(usage.get("prompt_tokens", 0))
             total_completion_tok += int(usage.get("completion_tokens", 0))
@@ -1802,6 +1974,8 @@ def _call_llm_single_question(
         return {
             "reply": final_text,
             "error": None,
+            "api_error": False,
+            "quota_exhausted": False,
             "not_runnable": False,
             "truncated": (last_finish_reason in ("length", "max_tokens")),
             "finish_reason": last_finish_reason,
@@ -1875,6 +2049,84 @@ def _table_a_footnote(questions: list[dict[str, Any]]) -> str:
     )
 
 
+def _is_record_api_error(rec: dict[str, Any]) -> bool:
+    return bool(rec.get("api_error")) or (bool(rec.get("error")) and not bool(rec.get("not_runnable")))
+
+
+def _is_record_completed(rec: dict[str, Any]) -> bool:
+    return (not _is_record_api_error(rec)) and (not bool(rec.get("quota_exhausted")))
+
+
+def load_existing_results_records(path: Path) -> dict[str, list[dict[str, Any]]]:
+    """Load saved per-condition records from an existing results JSON for --resume."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    raw_recs = data.get("records")
+    if not isinstance(raw_recs, dict):
+        return {}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for ck, lst in raw_recs.items():
+        if isinstance(lst, list):
+            out[str(ck)] = [r for r in lst if isinstance(r, dict)]
+    return out
+
+
+def _extract_output_means_from_results_data(data: dict[str, Any]) -> dict[str, float]:
+    means: dict[str, float] = {}
+    summary = data.get("summary")
+    if isinstance(summary, dict):
+        for ck, stats in summary.items():
+            if not isinstance(stats, dict):
+                continue
+            val = stats.get("mean_output_tokens_per_q")
+            run_n = stats.get("runnable_per_repeat", 0)
+            if isinstance(val, (int, float)) and val > 0 and run_n > 0:
+                means[str(ck)] = float(val)
+    records = data.get("records")
+    if isinstance(records, dict):
+        for ck, lst in records.items():
+            if str(ck) in means or not isinstance(lst, list):
+                continue
+            comp_vals = [
+                int(r.get("completion_tokens", 0))
+                for r in lst
+                if isinstance(r, dict) and not r.get("not_runnable") and not _is_record_api_error(r)
+            ]
+            if comp_vals:
+                means[str(ck)] = float(statistics.mean(comp_vals))
+    return means
+
+
+def load_last_output_token_means(results_out: Path) -> tuple[dict[str, float], Path | None]:
+    """Load per-condition mean output tokens/Q from results_out (if present) or the latest qa_results*.json."""
+    candidates: list[Path] = []
+    if results_out.exists():
+        candidates.append(results_out)
+    if results_out.parent.exists():
+        others = [
+            p
+            for p in results_out.parent.glob("qa_results*.json")
+            if p.is_file() and p != results_out
+        ]
+        others.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        candidates.extend(others)
+    for cand in candidates:
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        means = _extract_output_means_from_results_data(data)
+        if means:
+            return means, cand
+    return {}, None
+
+
 def estimate_input_tokens_per_condition(
     questions: list[dict[str, Any]],
     bundles: dict[str, StreamBundle],
@@ -1884,29 +2136,53 @@ def estimate_input_tokens_per_condition(
     context_limit: int,
     raw_questions: list[dict[str, Any]] | None = None,
     system_prompt: str = SYSTEM_PROMPT,
-) -> dict[str, dict[str, int]]:
+    selected_conditions: list[tuple[str, str]] | None = None,
+    existing_records: dict[str, list[dict[str, Any]]] | None = None,
+    output_token_means: dict[str, float] | None = None,
+) -> dict[str, dict[str, Any]]:
     sys_tok = count_tokens(system_prompt, enc)
-    est: dict[str, dict[str, int]] = {}
-    for cond_key, _ in CONDITIONS:
+    cond_list = selected_conditions if selected_conditions is not None else list(CONDITIONS)
+    est: dict[str, dict[str, Any]] = {}
+    for cond_key, _ in cond_list:
         reps = 1 if cond_key == "raw_csv" else repeats_c2_to_6
         active_qs = raw_questions if (cond_key == "raw_csv" and raw_questions is not None) else questions
+        completed_keys: set[tuple[int, str]] = set()
+        if existing_records and cond_key in existing_records:
+            for rec in existing_records[cond_key]:
+                if _is_record_completed(rec):
+                    completed_keys.add((int(rec.get("repeat", 0)), str(rec.get("id", ""))))
+
         runnable_q = 0
         not_runnable_q = 0
-        single_pass_tok = 0
+        remaining_calls = 0
+        skipped_resume = 0
+        rem_input_tok = 0
         for q in active_qs:
             prompt = build_condition_prompt(cond_key, q, bundles)
             p_tok = sys_tok + count_tokens(prompt, enc)
             if cond_key == "raw_csv" and (p_tok + 512 > context_limit):
                 not_runnable_q += 1
-            else:
-                runnable_q += 1
-                single_pass_tok += p_tok
+                continue
+            runnable_q += 1
+            for rep in range(1, reps + 1):
+                if (rep, q["id"]) in completed_keys:
+                    skipped_resume += 1
+                else:
+                    remaining_calls += 1
+                    rem_input_tok += p_tok
+
+        mean_out = output_token_means.get(cond_key) if output_token_means else None
+        est_out_total = int(round(mean_out * remaining_calls)) if mean_out is not None else None
         est[cond_key] = {
             "repeats": reps,
             "target_questions": len(active_qs),
             "runnable_questions": runnable_q,
             "not_runnable_questions": not_runnable_q,
-            "est_input_tokens_total": single_pass_tok * reps,
+            "remaining_calls": remaining_calls,
+            "skipped_resume_calls": skipped_resume,
+            "est_input_tokens_total": rem_input_tok,
+            "mean_output_tokens_per_q": round(mean_out, 1) if mean_out is not None else None,
+            "est_output_tokens_total": est_out_total,
         }
     return est
 
@@ -1922,8 +2198,14 @@ def format_dry_run_report(
     scope_label: str = "full key",
     prompt_variant: str = "strict_decline",
     results_out: Path | None = None,
+    selected_conditions: list[tuple[str, str]] | None = None,
+    repeats_c2_to_8: int = 3,
+    existing_records: dict[str, list[dict[str, Any]]] | None = None,
+    output_token_means: dict[str, float] | None = None,
+    output_means_source: Path | None = None,
 ) -> str:
     lines: list[str] = []
+    cond_list = selected_conditions if selected_conditions is not None else list(CONDITIONS)
     counts = {t: sum(1 for q in questions if q["template"] == t) for t in TEMPLATE_ORDER}
     skip_counts = {t: sum(1 for s in skips if s["template"] == t) for t in TEMPLATE_ORDER}
     system_prompt = SYSTEM_PROMPTS[prompt_variant]
@@ -1957,12 +2239,12 @@ def format_dry_run_report(
     lines.append(f"| **TOTAL** | **{len(questions)}** | **{len(skips)}** | — | — | Locked at `{DEFAULT_ANSWER_KEY_PATH}` |")
     lines.append("")
 
-    # Table A preview with 0. Majority guess (baseline) row & all 8 conditions
-    lines.append("### Table A Preview (Strict Accuracy: Truncated & Declined = Wrong)")
+    # Table A preview with 0. Majority guess (baseline) row & selected conditions
+    lines.append("### Table A Preview (Strict Accuracy: Truncated & Declined = Wrong; API Errors Excluded)")
     lines.append("")
     tbl_a_lines, _ = _format_table_a_header_and_majority_row(questions, scope_label=scope_label)
     lines.extend(tbl_a_lines)
-    for _, clbl in CONDITIONS:
+    for _, clbl in cond_list:
         lines.append(f"| **{clbl}** | " + " | ".join("*(dry-run)*" for _ in TEMPLATE_ORDER) + " |")
     lines.append("")
     lines.append(_table_a_footnote(questions))
@@ -1975,7 +2257,7 @@ def format_dry_run_report(
         "| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |"
     )
     lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
-    for _, clbl in CONDITIONS:
+    for _, clbl in cond_list:
         lines.append(f"| **{clbl}** | *(dry-run)* | — | — | — | — | — | — | — |")
     lines.append("")
 
@@ -2012,29 +2294,61 @@ def format_dry_run_report(
         questions,
         bundles,
         enc,
-        repeats_c2_to_6=3,
+        repeats_c2_to_6=repeats_c2_to_8,
         context_limit=context_limit,
         raw_questions=raw_questions,
         system_prompt=system_prompt,
+        selected_conditions=cond_list,
+        existing_records=existing_records,
+        output_token_means=output_token_means,
     )
     raw_cap_note = (
         f"; C1 `--raw-limit={len(raw_questions)}`"
         if (raw_questions is not None and len(raw_questions) < len(questions))
         else ""
     )
+    out_src_note = (
+        f"; output means from `{output_means_source.name}`"
+        if output_means_source is not None
+        else "; no prior results file for output estimate"
+    )
     lines.append(
-        f"### Estimated Live Run Input Tokens ({len(questions)} active questions{raw_cap_note}; C1×1, C2-8×3; context limit={context_limit:,})"
+        f"### Estimated Live Run Tokens ({len(questions)} active questions{raw_cap_note}; C1×1, C2-8×{repeats_c2_to_8}; context limit={context_limit:,}{out_src_note})"
     )
     lines.append("")
-    lines.append("| Condition | Repeats | Target Qs | Runnable Qs | Not Runnable | Est. Total Input Tokens |")
-    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
-    for ck, clbl in CONDITIONS:
+    lines.append(
+        "| Condition | Repeats | Target Qs | Runnable Qs | Remaining Calls | Est. Input Tokens | Est. Output Tokens |"
+    )
+    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
+    tot_in = 0
+    tot_out = 0
+    any_out = False
+    for ck, clbl in cond_list:
         e = est[ck]
+        tot_in += e["est_input_tokens_total"]
         note = " (+tool round trips)" if ck in ("packet_plus_inspect", "bucketed_plus_inspect") else ""
-        lines.append(
-            f"| {clbl} | {e['repeats']} | {e['target_questions']} | {e['runnable_questions']} | {e['not_runnable_questions']} | "
-            f"{e['est_input_tokens_total']:,}{note} |"
+        if e["est_output_tokens_total"] is not None:
+            any_out = True
+            tot_out += e["est_output_tokens_total"]
+            out_str = f"{e['est_output_tokens_total']:,} ({e['mean_output_tokens_per_q']:,.1f}/Q)"
+        else:
+            out_str = "n/a"
+        rem_str = (
+            f"{e['remaining_calls']} (skip {e['skipped_resume_calls']})"
+            if e["skipped_resume_calls"] > 0
+            else f"{e['remaining_calls']}"
         )
+        run_str = (
+            f"{e['runnable_questions']} ({e['not_runnable_questions']} nr)"
+            if e["not_runnable_questions"] > 0
+            else f"{e['runnable_questions']}"
+        )
+        lines.append(
+            f"| {clbl} | {e['repeats']} | {e['target_questions']} | {run_str} | {rem_str} | "
+            f"{e['est_input_tokens_total']:,}{note} | {out_str} |"
+        )
+    tot_out_str = f"{tot_out:,}" if any_out else "n/a"
+    lines.append(f"| **TOTAL** | — | — | — | — | **{tot_in:,}** | **{tot_out_str}** |")
     lines.append("")
     if results_out is not None:
         lines.append(f"Default live output path: `{results_out}`")
@@ -2062,7 +2376,7 @@ def _summarize_condition_records(
     target_per_repeat: int,
     allowed_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Compute STRICT accuracy (truncated & declined count as wrong), truncation, decline, and token stats."""
+    """Compute STRICT accuracy (truncated & declined = wrong; API errors & not_runnable excluded)."""
     filtered = [r for r in records if allowed_ids is None or r["id"] in allowed_ids]
     rep_overall_accs: list[float] = []
     rep_headline_accs: list[float] = []
@@ -2075,6 +2389,7 @@ def _summarize_condition_records(
     total_truncated = 0
     total_declined = 0
     total_not_runnable = 0
+    total_api_errors = 0
 
     for rep in range(1, reps + 1):
         rep_recs = [r for r in filtered if r["repeat"] == rep]
@@ -2086,9 +2401,12 @@ def _summarize_condition_records(
         tpl_correct: dict[str, int] = defaultdict(int)
 
         for rec in rep_recs:
-            if rec["not_runnable"]:
+            if rec.get("not_runnable"):
                 total_not_runnable += 1
                 continue
+            if _is_record_api_error(rec):
+                total_api_errors += 1
+                continue  # Never count API errors as wrong answers
             runnable_n += 1
             total_runnable += 1
             total_input_tokens += int(rec["prompt_tokens"])
@@ -2140,7 +2458,9 @@ def _summarize_condition_records(
         "repeats": reps,
         "target_per_repeat": target_per_repeat,
         "runnable_per_repeat": total_runnable // reps if reps else 0,
+        "evaluated_total": total_runnable,
         "not_runnable_per_repeat": total_not_runnable // reps if reps else 0,
+        "api_errors_total": total_api_errors,
         "truncated_total": total_truncated,
         "truncated_pct": round(trunc_pct, 2),
         "declined_total": total_declined,
@@ -2158,10 +2478,10 @@ def _summarize_condition_records(
 
 
 def _compute_tool_usage_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
-    """Strict accuracy split with vs. without `inspect_window` call (truncated & declined = wrong)."""
-    runnable = [r for r in records if not r["not_runnable"]]
-    called = [r for r in runnable if len(r["tool_calls"]) > 0]
-    not_called = [r for r in runnable if len(r["tool_calls"]) == 0]
+    """Strict accuracy split with vs. without `inspect_window` call (API errors excluded)."""
+    runnable = [r for r in records if not r.get("not_runnable") and not _is_record_api_error(r)]
+    called = [r for r in runnable if len(r.get("tool_calls") or []) > 0]
+    not_called = [r for r in runnable if len(r.get("tool_calls") or []) == 0]
     call_share = (100.0 * len(called) / len(runnable)) if runnable else 0.0
     acc_called = (
         (100.0 * sum(1 for r in called if r["correct"] and not r["truncated"] and not r.get("declined")) / len(called))
@@ -2186,281 +2506,237 @@ def _compute_tool_usage_stats(records: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def run_live_benchmark(
+def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, path)
+
+
+VERDICT_PAIRS: tuple[tuple[str, str, str], ...] = (
+    ("c3_vs_c7", "packet_plus_inspect", "bucketed_plus_inspect"),
+    ("c2_vs_c5", "compact_packet", "bucketed_aggregates"),
+    ("c2_vs_c6", "compact_packet", "drift_plus_downsample"),
+    ("c3_vs_c6", "packet_plus_inspect", "drift_plus_downsample"),
+)
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 0
+
+
+def _mcnemar_exact_pvalue(n10: int, n01: int) -> float:
+    """Exact two-sided binomial McNemar p-value (overflow-safe via lgamma)."""
+    m = n10 + n01
+    if m == 0:
+        return 1.0
+    k = min(n10, n01)
+    log2 = math.log(2.0)
+    lg_m1 = math.lgamma(m + 1)
+    tail = sum(
+        math.exp(lg_m1 - math.lgamma(i + 1) - math.lgamma(m - i + 1) - m * log2)
+        for i in range(k + 1)
+    )
+    return min(1.0, 2.0 * tail)
+
+
+def _format_pvalue(p: float) -> str:
+    if p < 0.0001:
+        return "p<0.0001"
+    return f"p={p:.4f}"
+
+
+def compute_paired_verdict_stats(
+    records_a: list[dict[str, Any]],
+    records_b: list[dict[str, Any]],
+    *,
+    templates: tuple[str, ...] = HEADLINE_TEMPLATES,
+    n_resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    """Per-question paired bootstrap 95% CI on strict accuracy diff (pp) + exact McNemar's test."""
+    tpl_set = set(templates)
+
+    def _per_question_scores(recs: list[dict[str, Any]]) -> dict[str, list[float]]:
+        by_q: dict[str, list[float]] = defaultdict(list)
+        for r in recs:
+            if r.get("template") not in tpl_set:
+                continue
+            if r.get("not_runnable") or _is_record_api_error(r):
+                continue
+            ok = bool(r.get("correct")) and (not bool(r.get("truncated"))) and (not bool(r.get("declined")))
+            by_q[str(r["id"])].append(1.0 if ok else 0.0)
+        return by_q
+
+    sa = _per_question_scores(records_a)
+    sb = _per_question_scores(records_b)
+    paired_ids = sorted(set(sa.keys()) & set(sb.keys()))
+    n_paired = len(paired_ids)
+    if n_paired == 0:
+        return {
+            "n_paired": 0,
+            "mean_diff_pp": 0.0,
+            "ci_low_pp": 0.0,
+            "ci_high_pp": 0.0,
+            "includes_zero": True,
+            "n_resamples": n_resamples,
+            "seed": seed,
+            "mcnemar_n10": 0,
+            "mcnemar_n01": 0,
+            "mcnemar_chi2": 0.0,
+            "mcnemar_p": 1.0,
+        }
+
+    means_a = [statistics.mean(sa[qid]) for qid in paired_ids]
+    means_b = [statistics.mean(sb[qid]) for qid in paired_ids]
+    diffs = np.array([(a - b) * 100.0 for a, b in zip(means_a, means_b)], dtype=np.float64)
+
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_paired, size=(n_resamples, n_paired))
+    boot_means = diffs[idx].mean(axis=1)
+    ci_low = float(np.percentile(boot_means, 2.5))
+    ci_high = float(np.percentile(boot_means, 97.5))
+    includes_zero = bool(ci_low <= 0.0 <= ci_high)
+
+    # Exact McNemar's test on per-question binary outcomes (majority across repeats avoids repeat pseudo-replication)
+    n10 = 0
+    n01 = 0
+    for a_m, b_m in zip(means_a, means_b):
+        a_pass = a_m > 0.5
+        b_pass = b_m > 0.5
+        if a_pass and not b_pass:
+            n10 += 1
+        elif b_pass and not a_pass:
+            n01 += 1
+    m = n10 + n01
+    chi2 = ((abs(n10 - n01) - 1.0) ** 2 / m) if (m > 0 and abs(n10 - n01) > 1) else 0.0
+    p_val = _mcnemar_exact_pvalue(n10, n01)
+
+    return {
+        "n_paired": n_paired,
+        "mean_diff_pp": round(float(diffs.mean()), 2),
+        "ci_low_pp": round(ci_low, 2),
+        "ci_high_pp": round(ci_high, 2),
+        "includes_zero": includes_zero,
+        "n_resamples": n_resamples,
+        "seed": seed,
+        "mcnemar_n10": n10,
+        "mcnemar_n01": n01,
+        "mcnemar_chi2": round(chi2, 4),
+        "mcnemar_p": round(p_val, 6),
+    }
+
+
+def _compute_all_report_summaries(
+    all_records: dict[str, list[dict[str, Any]]],
+    *,
+    question_count: int,
+    raw_question_count: int,
+    repeats_c2_to_8: int,
+    include_verdict_stats: bool = True,
+) -> tuple[
+    list[tuple[str, str]],
+    dict[str, dict[str, Any]],
+    set[str],
+    dict[str, dict[str, Any]],
+    dict[str, dict[str, Any]],
+    dict[str, dict[str, Any] | None],
+]:
+    present_conditions = [(ck, clbl) for ck, clbl in CONDITIONS if ck in all_records and len(all_records[ck]) > 0]
+    c_stats: dict[str, dict[str, Any]] = {}
+    for ck, clbl in present_conditions:
+        recs = all_records[ck]
+        if ck == "raw_csv":
+            eff_reps = 1
+            eff_target = len({r["id"] for r in recs}) or raw_question_count
+        else:
+            eff_reps = max((int(r.get("repeat", 1)) for r in recs), default=repeats_c2_to_8)
+            eff_target = len({r["id"] for r in recs}) or question_count
+        c_stats[ck] = _summarize_condition_records(
+            recs,
+            label=clbl,
+            reps=eff_reps,
+            target_per_repeat=eff_target,
+        )
+
+    matched_ids: set[str] = {
+        r["id"]
+        for r in all_records.get("raw_csv", [])
+        if (not r.get("not_runnable")) and (not r.get("truncated")) and (not _is_record_api_error(r))
+    }
+    m_n = len(matched_ids)
+    m_stats: dict[str, dict[str, Any]] = {}
+    if m_n > 0:
+        for ck, clbl in present_conditions:
+            eff_reps = 1 if ck == "raw_csv" else c_stats[ck]["repeats"]
+            m_stats[ck] = _summarize_condition_records(
+                all_records[ck],
+                label=f"{clbl} [matched n={m_n}]",
+                reps=eff_reps,
+                target_per_repeat=m_n,
+                allowed_ids=matched_ids,
+            )
+
+    tc_stats: dict[str, dict[str, Any]] = {}
+    for ck in ("packet_plus_inspect", "bucketed_plus_inspect"):
+        if ck in c_stats:
+            tc_stats[ck] = _compute_tool_usage_stats(all_records[ck])
+
+    verdict_stats: dict[str, dict[str, Any] | None] = {}
+    if include_verdict_stats:
+        for pair_key, ck_a, ck_b in VERDICT_PAIRS:
+            if ck_a in c_stats and ck_b in c_stats:
+                verdict_stats[pair_key] = compute_paired_verdict_stats(
+                    all_records[ck_a],
+                    all_records[ck_b],
+                    templates=HEADLINE_TEMPLATES,
+                    n_resamples=BOOTSTRAP_RESAMPLES,
+                    seed=BOOTSTRAP_SEED,
+                )
+            else:
+                verdict_stats[pair_key] = None
+
+    return present_conditions, c_stats, matched_ids, m_stats, tc_stats, verdict_stats
+
+
+def _format_benchmark_report(
     *,
     questions: list[dict[str, Any]],
-    raw_questions: list[dict[str, Any]],
-    bundles: dict[str, StreamBundle],
-    provider: str,
-    api_key: str,
-    base_url: str,
+    present_conditions: list[tuple[str, str]],
+    cond_stats: dict[str, dict[str, Any]],
+    matched_c1_ids: set[str],
+    matched_subset_stats: dict[str, dict[str, Any]],
+    table_c_stats: dict[str, dict[str, Any]],
+    verdict_stats: dict[str, dict[str, Any] | None],
     model: str,
-    enc: tiktoken.Encoding,
+    provider: str,
+    prompt_variant: str,
     repeats_c2_to_8: int,
     temperature: float,
     max_output_tokens: int,
-    context_limit: int,
-    concurrency: int,
-    prompt_variant: str,
+    raw_subset_n: int | None,
     scope_label: str,
     results_out: Path,
+    report_only: bool = False,
 ) -> str:
-    """Execute live benchmark concurrently across all 8 conditions and produce Tables A, B, C + verdicts."""
-    all_records: dict[str, list[dict[str, Any]]] = {}
-    cond_stats: dict[str, dict[str, Any]] = {}
-    workers = max(1, int(concurrency))
-    system_prompt = SYSTEM_PROMPTS[prompt_variant]
-    sys_tok = count_tokens(system_prompt, enc)
-    raw_subset_active = len(raw_questions) < len(questions)
-
-    for cond_key, cond_label in CONDITIONS:
-        reps = 1 if cond_key == "raw_csv" else repeats_c2_to_8
-        if cond_key == "packet_plus_inspect":
-            tool_mode: str | None = "full"
-        elif cond_key == "bucketed_plus_inspect":
-            tool_mode = "time_range"
-        else:
-            tool_mode = None
-        cond_questions = raw_questions if cond_key == "raw_csv" else questions
-
-        precomputed: list[tuple[dict[str, Any], str, int]] = []
-        for q in cond_questions:
-            prompt = build_condition_prompt(cond_key, q, bundles)
-            precomputed.append((q, prompt, sys_tok + count_tokens(prompt, enc)))
-
-        records: list[dict[str, Any]] = []
-
-        def _eval_one(rep: int, q: dict[str, Any], prompt: str, est_p_tok: int) -> dict[str, Any]:
-            if cond_key == "raw_csv" and (est_p_tok + 512 > context_limit):
-                return {
-                    "repeat": rep,
-                    "id": q["id"],
-                    "template": q["template"],
-                    "streams": q["streams"],
-                    "prompt": prompt,
-                    "reply": "",
-                    "ground_truth": q["ground_truth"],
-                    "parsed": None,
-                    "correct": False,
-                    "declined": False,
-                    "truncated": False,
-                    "not_runnable": True,
-                    "finish_reason": None,
-                    "error": f"Prompt ({est_p_tok} tok) exceeds context limit ({context_limit})",
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "tool_calls": [],
-                }
-
-            allowed_b = {rel: bundles[rel] for rel in q["streams"]}
-            call = _call_llm_single_question(
-                provider=provider,
-                api_key=api_key,
-                base_url=base_url,
-                model=model,
-                user_prompt=prompt,
-                allowed_bundles=allowed_b,
-                tool_mode=tool_mode,
-                enc=enc,
-                temperature=temperature,
-                system_prompt=system_prompt,
-                max_output_tokens=max_output_tokens,
-            )
-
-            if call["not_runnable"] and cond_key == "raw_csv":
-                return {
-                    "repeat": rep,
-                    "id": q["id"],
-                    "template": q["template"],
-                    "streams": q["streams"],
-                    "prompt": prompt,
-                    "reply": "",
-                    "ground_truth": q["ground_truth"],
-                    "parsed": None,
-                    "correct": False,
-                    "declined": False,
-                    "truncated": False,
-                    "not_runnable": True,
-                    "finish_reason": None,
-                    "error": call["error"],
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "tool_calls": [],
-                }
-
-            is_trunc = bool(call.get("truncated", False))
-            if is_trunc or call["error"]:
-                grade = {"correct": False, "declined": False, "parsed": None}
-            else:
-                grade = grade_answer(q, call["reply"])
-
-            return {
-                "repeat": rep,
-                "id": q["id"],
-                "template": q["template"],
-                "streams": q["streams"],
-                "prompt": prompt,
-                "reply": call["reply"],
-                "ground_truth": q["ground_truth"],
-                "parsed": grade.get("parsed"),
-                "correct": (False if is_trunc else bool(grade["correct"])),
-                "declined": (False if is_trunc else bool(grade.get("declined", False))),
-                "truncated": is_trunc,
-                "not_runnable": False,
-                "finish_reason": call.get("finish_reason"),
-                "error": call["error"],
-                "prompt_tokens": int(call["prompt_tokens"]),
-                "completion_tokens": int(call["completion_tokens"]),
-                "tool_calls": call["tool_calls"],
-            }
-
-        n_q = len(precomputed)
-        log_step = 1 if n_q <= 20 else 10
-
-        for rep in range(1, reps + 1):
-            t_rep0 = time.monotonic()
-            rep_records: list[dict[str, Any] | None] = [None] * n_q
-            done_cnt = 0
-            err_cnt = 0
-            nr_cnt = 0
-            trunc_cnt = 0
-            decl_cnt = 0
-            ok_cnt = 0
-            tc_cnt = 0
-
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                future_to_idx = {
-                    pool.submit(_eval_one, rep, q, prompt, est_p_tok): idx
-                    for idx, (q, prompt, est_p_tok) in enumerate(precomputed)
-                }
-                for fut in as_completed(future_to_idx):
-                    idx = future_to_idx[fut]
-                    rec = fut.result()
-                    rep_records[idx] = rec
-                    done_cnt += 1
-                    if rec["not_runnable"]:
-                        nr_cnt += 1
-                    else:
-                        if rec["truncated"]:
-                            trunc_cnt += 1
-                        elif rec["declined"]:
-                            decl_cnt += 1
-                        elif rec["correct"]:
-                            ok_cnt += 1
-                        if rec["error"]:
-                            err_cnt += 1
-                        tc_cnt += len(rec["tool_calls"])
-                    if done_cnt % log_step == 0 or done_cnt == n_q:
-                        run_so_far = done_cnt - nr_cnt
-                        acc_so_far = (100.0 * ok_cnt / run_so_far) if run_so_far > 0 else 0.0
-                        elapsed = time.monotonic() - t_rep0
-                        print(
-                            f"[{cond_label}] rep {rep}/{reps}: {done_cnt}/{n_q} "
-                            f"(strict_acc={acc_so_far:5.1f}%, trunc={trunc_cnt}, decl={decl_cnt}, err={err_cnt}, nr={nr_cnt}, tools={tc_cnt}, {elapsed:5.1f}s)",
-                            file=sys.stderr,
-                            flush=True,
-                        )
-
-            for rec in rep_records:
-                assert rec is not None
-                records.append(rec)
-
-        all_records[cond_key] = records
-        cond_stats[cond_key] = _summarize_condition_records(
-            records,
-            label=cond_label,
-            reps=reps,
-            target_per_repeat=len(cond_questions),
-        )
-
-    # Matched subset = ONLY questions where Condition 1 was runnable AND NOT truncated
-    matched_c1_ids = {
-        r["id"]
-        for r in all_records["raw_csv"]
-        if (not r["not_runnable"]) and (not r["truncated"])
-    }
-    matched_n = len(matched_c1_ids)
-    matched_subset_stats: dict[str, dict[str, Any]] = {}
-    if matched_n > 0:
-        for cond_key, cond_label in CONDITIONS:
-            reps = 1 if cond_key == "raw_csv" else repeats_c2_to_8
-            matched_subset_stats[cond_key] = _summarize_condition_records(
-                all_records[cond_key],
-                label=f"{cond_label} [matched n={matched_n}]",
-                reps=reps,
-                target_per_repeat=matched_n,
-                allowed_ids=matched_c1_ids,
-            )
-
-    # Table C: inspect_window usage & strict accuracy split for C3 and C7
-    table_c_stats = {
-        "packet_plus_inspect": _compute_tool_usage_stats(all_records["packet_plus_inspect"]),
-        "bucketed_plus_inspect": _compute_tool_usage_stats(all_records["bucketed_plus_inspect"]),
-    }
-
-    def _trunc_suppression_reason(cond_keys: tuple[str, ...]) -> str | None:
-        bad = [
-            f"{cond_stats[ck]['label']}: {cond_stats[ck]['truncated_pct']:.1f}%"
-            for ck in cond_keys
-            if cond_stats[ck]["truncated_pct"] > TRUNCATION_WARN_PCT
-        ]
-        if not bad:
-            return None
-        return f"SUPPRESSED (>{TRUNCATION_WARN_PCT:.0f}% truncated in {', '.join(bad)})"
-
-    verdict_suppressions = {
-        "c3_vs_c7": _trunc_suppression_reason(("packet_plus_inspect", "bucketed_plus_inspect")),
-        "c2_vs_c5": _trunc_suppression_reason(("compact_packet", "bucketed_aggregates")),
-        "c2_vs_c6": _trunc_suppression_reason(("compact_packet", "drift_plus_downsample")),
-        "c3_vs_c6": _trunc_suppression_reason(("packet_plus_inspect", "drift_plus_downsample")),
-    }
-    majority_baseline = compute_majority_guess_by_template(questions)
-
-    results_out.parent.mkdir(parents=True, exist_ok=True)
-    results_out.write_text(
-        json.dumps(
-            {
-                "provider": provider,
-                "model": model,
-                "prompt_variant": prompt_variant,
-                "temperature": temperature,
-                "max_output_tokens": max_output_tokens,
-                "context_limit": context_limit,
-                "question_count": len(questions),
-                "raw_limit": len(raw_questions) if raw_subset_active else None,
-                "matched_c1_runnable_not_truncated_n": matched_n,
-                "matched_c1_ids": sorted(matched_c1_ids),
-                "repeats_c1": 1,
-                "repeats_c2_to_8": repeats_c2_to_8,
-                "headline_templates": list(HEADLINE_TEMPLATES),
-                "strict_accuracy_rule": "truncated and declined both count as wrong",
-                "verdict_suppressions": verdict_suppressions,
-                "majority_guess_baseline": majority_baseline,
-                "summary": cond_stats,
-                "matched_subset_summary": matched_subset_stats,
-                "tool_usage_breakdown": table_c_stats,
-                "records": all_records,
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    # --- Format Markdown Report: Tables A, B, C + Per-Verdict Truncation-Guarded Verdicts ---
+    """Render Tables A, B, C and strict-accuracy verdicts with paired bootstrap 95% CIs, McNemar's test, and truncation caveats."""
     lines: list[str] = []
-    raw_hdr_note = f", C1 raw_limit={len(raw_questions)}" if raw_subset_active else ""
+    raw_subset_active = ("raw_csv" in cond_stats) and raw_subset_n is not None and raw_subset_n < len(questions)
+    raw_hdr_note = f", C1 raw_limit={raw_subset_n}" if raw_subset_active else ""
+    cond_ids_str = ",".join(
+        str(idx) for idx, (ck, _) in enumerate(CONDITIONS, start=1) if ck in cond_stats
+    )
+    mode_tag = " [rebuilt via --report-only]" if report_only else ""
     lines.append(
-        f"## QA Benchmark Report — `{model}` ({provider}, variant=`{prompt_variant}`, {len(questions)} questions{raw_hdr_note}, C1×1 / C2-8×{repeats_c2_to_8}, temp={temperature}, max_out={max_output_tokens})"
+        f"## QA Benchmark Report{mode_tag} — `{model}` ({provider}, variant=`{prompt_variant}`, conditions={cond_ids_str}, "
+        f"{len(questions)} questions{raw_hdr_note}, C1×1 / C2-8×{repeats_c2_to_8}, temp={temperature}, max_out={max_output_tokens})"
     )
     lines.append("")
 
     # Table A: Majority-guess baseline row at top + Condition × Template STRICT accuracy
-    lines.append("### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong) by Condition × Template")
+    lines.append("### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong; API Errors Excluded) by Condition × Template")
     lines.append("")
     tbl_a_lines, _ = _format_table_a_header_and_majority_row(questions, scope_label=scope_label)
     lines.extend(tbl_a_lines)
-    for ck, _ in CONDITIONS:
+    for ck, _ in present_conditions:
         s = cond_stats[ck]
         cells: list[str] = []
         for t in TEMPLATE_ORDER:
@@ -2472,7 +2748,7 @@ def run_live_benchmark(
             else:
                 cells.append(f"{ts_entry['mean']:.1f}±{ts_entry['std']:.1f}%")
         row_lbl = (
-            f"{s['label']} ({len(raw_questions)}-Q subset)"
+            f"{s['label']} ({raw_subset_n}-Q subset)"
             if (ck == "raw_csv" and raw_subset_active)
             else s["label"]
         )
@@ -2490,11 +2766,12 @@ def run_live_benchmark(
         )
         tpc = f"{s['tokens_per_correct_answer']:,.1f}" if s["tokens_per_correct_answer"] is not None else "∞"
         tgt = s["target_per_repeat"]
-        run_str = (
-            f"{s['runnable_per_repeat']}/{tgt} ({s['not_runnable_per_repeat']} not runnable)"
-            if s["not_runnable_per_repeat"] > 0
-            else f"{s['runnable_per_repeat']}/{tgt}"
-        )
+        notes: list[str] = []
+        if s["not_runnable_per_repeat"] > 0:
+            notes.append(f"{s['not_runnable_per_repeat']} not runnable")
+        if s.get("api_errors_total", 0) > 0:
+            notes.append(f"{s['api_errors_total']} api err excl.")
+        run_str = f"{s['runnable_per_repeat']}/{tgt}" + (f" ({', '.join(notes)})" if notes else "")
         trunc_str = f"{s['truncated_total']} ({s['truncated_pct']:.1f}%)"
         decl_str = f"{s['declined_total']} ({s['declined_pct']:.1f}%)"
         return (
@@ -2503,43 +2780,40 @@ def run_live_benchmark(
             f"{s['mean_total_tokens_per_q']:,.1f} | {tpc} |"
         )
 
+    matched_n = len(matched_c1_ids)
     lines.append("### Table B: Strict Accuracy, Truncation, Declines & Token Efficiency")
     lines.append("")
     lines.append(
         "| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |"
     )
     lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
-    for ck, _ in CONDITIONS:
+    for ck, _ in present_conditions:
         lines.append(_format_table_b_row(cond_stats[ck]))
     if matched_n > 0:
         lines.append(
             f"| *— Matched subset: questions where C1 was runnable AND not truncated (exact n={matched_n}) —* | — | — | — | — | — | — | — | — |"
         )
-        for ck, _ in CONDITIONS:
+        for ck, _ in present_conditions:
             lines.append(_format_table_b_row(matched_subset_stats[ck]))
     lines.append("")
 
     # Table C: inspect_window usage & strict accuracy split for C3 and C7
-    lines.append("### Table C: `inspect_window` Usage & Strict Accuracy Split (C3 vs C7)")
-    lines.append("")
-    lines.append("| Condition | Called `inspect_window` | Strict Acc WITH Call | Strict Acc WITHOUT Call |")
-    lines.append("| :--- | :---: | :---: | :---: |")
-    for ck in ("packet_plus_inspect", "bucketed_plus_inspect"):
-        tc = table_c_stats[ck]
-        lbl = dict(CONDITIONS)[ck]
-        acc_c = f"{tc['acc_when_called_pct']:.1f}%" if tc["acc_when_called_pct"] is not None else "n/a"
-        acc_nc = f"{tc['acc_when_not_called_pct']:.1f}%" if tc["acc_when_not_called_pct"] is not None else "n/a"
-        lines.append(
-            f"| **{lbl}** | {tc['called_count']}/{tc['total_evals']} ({tc['call_share_pct']:.1f}%) | {acc_c} | {acc_nc} |"
-        )
-    lines.append("")
-
-    # Strict headline accuracy (excludes uninformative T4/T7 & thin T5/T8; C8 kept in tables, dropped from verdicts)
-    a2 = cond_stats["compact_packet"]["headline_mean_acc"]
-    a3 = cond_stats["packet_plus_inspect"]["headline_mean_acc"]
-    a5 = cond_stats["bucketed_aggregates"]["headline_mean_acc"]
-    a6 = cond_stats["drift_plus_downsample"]["headline_mean_acc"]
-    a7 = cond_stats["bucketed_plus_inspect"]["headline_mean_acc"]
+    if table_c_stats:
+        lines.append("### Table C: `inspect_window` Usage & Strict Accuracy Split (C3 vs C7)")
+        lines.append("")
+        lines.append("| Condition | Called `inspect_window` | Strict Acc WITH Call | Strict Acc WITHOUT Call |")
+        lines.append("| :--- | :---: | :---: | :---: |")
+        for ck in ("packet_plus_inspect", "bucketed_plus_inspect"):
+            if ck not in table_c_stats:
+                continue
+            tc = table_c_stats[ck]
+            lbl = CONDITION_KEY_TO_LABEL[ck]
+            acc_c = f"{tc['acc_when_called_pct']:.1f}%" if tc["acc_when_called_pct"] is not None else "n/a"
+            acc_nc = f"{tc['acc_when_not_called_pct']:.1f}%" if tc["acc_when_not_called_pct"] is not None else "n/a"
+            lines.append(
+                f"| **{lbl}** | {tc['called_count']}/{tc['total_evals']} ({tc['call_share_pct']:.1f}%) | {acc_c} | {acc_nc} |"
+            )
+        lines.append("")
 
     def _beats_templates(cand_key: str, ref_key: str) -> list[str]:
         out: list[str] = []
@@ -2561,67 +2835,594 @@ def run_live_benchmark(
 
     any_high_trunc = [
         f"{cond_stats[ck]['label']}: {cond_stats[ck]['truncated_pct']:.1f}%"
-        for ck, _ in CONDITIONS
+        for ck, _ in present_conditions
         if cond_stats[ck]["truncated_pct"] > TRUNCATION_WARN_PCT
     ]
     if any_high_trunc:
         lines.append(
-            f"> **TRUNCATION WARNING:** Conditions exceeding {TRUNCATION_WARN_PCT:.0f}% truncation: {', '.join(any_high_trunc)}. "
-            f"Only verdicts comparing an affected condition are suppressed."
+            f"> **TRUNCATION CAVEAT:** Conditions exceeding {TRUNCATION_WARN_PCT:.0f}% truncation: {', '.join(any_high_trunc)}. "
+            f"Verdicts are still reported on strict accuracy with truncation rates shown beside each comparison."
         )
         lines.append("")
+
+    def _format_pair_verdict(
+        *,
+        title: str,
+        pair_key: str,
+        ck_a: str,
+        short_a: str,
+        desc_a: str,
+        ck_b: str,
+        short_b: str,
+        desc_b: str,
+        show_template_splits: bool = True,
+    ) -> str:
+        missing = [CONDITION_KEY_TO_LABEL[ck] for ck in (ck_a, ck_b) if ck not in cond_stats]
+        if missing:
+            return f"- **{title}:** SKIPPED (not run: {', '.join(missing)})"
+
+        a_acc = cond_stats[ck_a]["headline_mean_acc"]
+        b_acc = cond_stats[ck_b]["headline_mean_acc"]
+        ta = cond_stats[ck_a]["truncated_pct"]
+        tb = cond_stats[ck_b]["truncated_pct"]
+        caveat_lbl = (
+            "caveat: >10% truncation"
+            if (ta > TRUNCATION_WARN_PCT or tb > TRUNCATION_WARN_PCT)
+            else "truncation"
+        )
+        trunc_str = f"{caveat_lbl}: {short_a}={ta:.1f}%, {short_b}={tb:.1f}%"
+
+        st = verdict_stats.get(pair_key)
+        if st is None or st["n_paired"] == 0:
+            diff = a_acc - b_acc
+            return (
+                f"- **{title}:** {short_a} ({desc_a} = {a_acc:.1f}%) vs {short_b} ({desc_b} = {b_acc:.1f}%): "
+                f"no paired headline questions ({diff:+.1f} pp; {trunc_str})."
+            )
+
+        diff = st["mean_diff_pp"]
+        ci_lo = st["ci_low_pp"]
+        ci_hi = st["ci_high_pp"]
+        p_str = _format_pvalue(st["mcnemar_p"])
+        stat_str = (
+            f"95% paired bootstrap CI [{ci_lo:+.1f}, {ci_hi:+.1f}] pp "
+            f"(n={st['n_paired']}, {st['n_resamples']:,} resamples, seed={st['seed']}); "
+            f"McNemar n10={st['mcnemar_n10']}/n01={st['mcnemar_n01']}, chi2={st['mcnemar_chi2']:.2f}, {p_str}"
+        )
+        tpl_suffix = ""
+        if show_template_splits:
+            tpl_suffix = (
+                f"; {short_a} ahead on: {_beats_templates(ck_a, ck_b) or 'none'}; "
+                f"{short_b} ahead on: {_loses_templates(ck_a, ck_b) or 'none'}"
+            )
+        if st["includes_zero"]:
+            return (
+                f"- **{title}:** **no significant difference** between {short_a} ({desc_a} = {a_acc:.1f}%) "
+                f"and {short_b} ({desc_b} = {b_acc:.1f}%) "
+                f"(diff {diff:+.1f} pp; {stat_str}; {trunc_str}{tpl_suffix})."
+            )
+        relation = "BEATS" if diff > 0 else "LOSES TO"
+        return (
+            f"- **{title}:** {short_a} ({desc_a} = {a_acc:.1f}%) **{relation}** "
+            f"{short_b} ({desc_b} = {b_acc:.1f}%) by {diff:+.1f} pp "
+            f"({stat_str}; {trunc_str}{tpl_suffix})."
+        )
 
     lines.append(
         f"### Plain Verdicts (Strict Headline Accuracy on `{', '.join(HEADLINE_TEMPLATES)}`; Excludes Uninformative T4/T7 & Thin T5/T8)"
     )
-
-    # Verdict 1: With tool (C3 vs C7)
-    if verdict_suppressions["c3_vs_c7"]:
-        lines.append(f"- **With tool (C3 vs C7):** {verdict_suppressions['c3_vs_c7']}")
-    else:
-        lines.append(
-            f"- **With tool (C3 vs C7):** "
-            f"C3 (Compact packet + `inspect_window` = {a3:.1f}%) "
-            f"{'BEATS' if a3 > a7 else ('TIES' if a3 == a7 else 'LOSES TO')} "
-            f"C7 (Bucketed aggregates + `inspect_window`, time-range only = {a7:.1f}%) by {a3 - a7:+.1f} pp "
-            f"(C3 wins on: {_beats_templates('packet_plus_inspect', 'bucketed_plus_inspect') or 'none'}; "
-            f"C7 wins on: {_loses_templates('packet_plus_inspect', 'bucketed_plus_inspect') or 'none'})."
-        )
-
-    # Verdict 2: Without tool (C2 vs C5; C8 kept in tables, dropped from verdicts)
-    if verdict_suppressions["c2_vs_c5"]:
-        lines.append(f"- **Without tool (C2 vs C5):** {verdict_suppressions['c2_vs_c5']}")
-    else:
-        lines.append(
-            f"- **Without tool (C2 vs C5):** "
-            f"C2 (Compact packet = {a2:.1f}%) "
-            f"{'BEATS' if a2 > a5 else ('TIES' if a2 == a5 else 'LOSES TO')} "
-            f"C5 (Bucketed aggregates = {a5:.1f}%) by {a2 - a5:+.1f} pp "
-            f"(C2 wins on: {_beats_templates('compact_packet', 'bucketed_aggregates') or 'none'}; "
-            f"C5 wins on: {_loses_templates('compact_packet', 'bucketed_aggregates') or 'none'})."
-        )
-
-    # Verdict 3: Packet vs C6 (per-pair truncation guard)
-    c2_c6_txt = (
-        f"C2 vs C6: {verdict_suppressions['c2_vs_c6']}"
-        if verdict_suppressions["c2_vs_c6"]
-        else f"C2 ({a2:.1f}%) {'BEATS' if a2 > a6 else 'DOES NOT BEAT'} C6 ({a2 - a6:+.1f} pp)"
-    )
-    c3_c6_txt = (
-        f"C3 vs C6: {verdict_suppressions['c3_vs_c6']}"
-        if verdict_suppressions["c3_vs_c6"]
-        else f"C3 ({a3:.1f}%) {'BEATS' if a3 > a6 else 'DOES NOT BEAT'} C6 ({a3 - a6:+.1f} pp)"
-    )
-    lines.append(f"- **Packet vs C6 (`STREAM+DRIFT + downsample` = {a6:.1f}%):** {c2_c6_txt}; {c3_c6_txt}.")
     lines.append(
-        f"- *Reminder:* Strict accuracy counts truncated and declined (`{{\"answer\": null}}`) as wrong. "
+        _format_pair_verdict(
+            title="With tool (C3 vs C7)",
+            pair_key="c3_vs_c7",
+            ck_a="packet_plus_inspect",
+            short_a="C3",
+            desc_a="Compact packet + `inspect_window`",
+            ck_b="bucketed_plus_inspect",
+            short_b="C7",
+            desc_b="Bucketed aggregates + `inspect_window`, time-range only",
+        )
+    )
+    lines.append(
+        _format_pair_verdict(
+            title="Without tool (C2 vs C5)",
+            pair_key="c2_vs_c5",
+            ck_a="compact_packet",
+            short_a="C2",
+            desc_a="Compact packet",
+            ck_b="bucketed_aggregates",
+            short_b="C5",
+            desc_b="Bucketed aggregates",
+        )
+    )
+    lines.append(
+        _format_pair_verdict(
+            title="Packet vs C6 (C2 vs C6)",
+            pair_key="c2_vs_c6",
+            ck_a="compact_packet",
+            short_a="C2",
+            desc_a="Compact packet",
+            ck_b="drift_plus_downsample",
+            short_b="C6",
+            desc_b="`STREAM+DRIFT + downsample`",
+        )
+    )
+    lines.append(
+        _format_pair_verdict(
+            title="Packet+tool vs C6 (C3 vs C6)",
+            pair_key="c3_vs_c6",
+            ck_a="packet_plus_inspect",
+            short_a="C3",
+            desc_a="Compact packet + `inspect_window`",
+            ck_b="drift_plus_downsample",
+            short_b="C6",
+            desc_b="`STREAM+DRIFT + downsample`",
+        )
+    )
+    lines.append(
+        f"- *Reminder:* Strict accuracy counts truncated and declined (`{{\"answer\": null}}`) as wrong and excludes API errors. "
         f"`T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; "
         f"C8 (post-hoc design) is kept in Tables A & B for reference and excluded from verdicts."
     )
 
     lines.append("")
-    lines.append(f"Full prompts, replies, grades, and tool traces saved to `{results_out}`.")
+    if report_only:
+        lines.append(f"Report rebuilt from `{results_out}` without calling any LLM API.")
+    else:
+        lines.append(f"Full prompts, replies, grades, and tool traces saved to `{results_out}`.")
     return "\n".join(lines)
+
+
+def rebuild_report_from_results_file(
+    results_path: Path,
+    *,
+    conditions_filter: list[tuple[str, str]] | None = None,
+) -> str:
+    """Rebuild the full Markdown report from an existing results JSON file without calling any API."""
+    if not results_path.exists():
+        raise FileNotFoundError(
+            f"Results file not found: {results_path}. "
+            f"Pass --results-out <path> or --model <id> [--prompt-variant ...] pointing to an existing results JSON."
+        )
+    data = json.loads(results_path.read_text(encoding="utf-8"))
+    raw_records = data.get("records")
+    if not isinstance(raw_records, dict) or not raw_records:
+        raise ValueError(f"Results file {results_path} does not contain a non-empty 'records' mapping.")
+
+    all_records: dict[str, list[dict[str, Any]]] = {}
+    allowed_keys = {ck for ck, _ in conditions_filter} if conditions_filter is not None else None
+    for ck, lst in raw_records.items():
+        if allowed_keys is not None and ck not in allowed_keys:
+            continue
+        if isinstance(lst, list) and lst:
+            all_records[str(ck)] = [r for r in lst if isinstance(r, dict)]
+    if not all_records:
+        raise ValueError(
+            f"No matching condition records found in {results_path}"
+            + (f" for --conditions filter {sorted(allowed_keys)}." if allowed_keys else ".")
+        )
+
+    # Reconstruct evaluated question list from saved records (non-C1 preferred for full set, then union with C1)
+    q_by_id: dict[str, dict[str, Any]] = {}
+    ordered_c_keys = [ck for ck, _ in CONDITIONS if ck != "raw_csv" and ck in all_records]
+    if "raw_csv" in all_records:
+        ordered_c_keys.append("raw_csv")
+    for ck in ordered_c_keys:
+        for r in all_records[ck]:
+            qid = str(r.get("id", ""))
+            if qid and qid not in q_by_id:
+                q_by_id[qid] = {
+                    "id": qid,
+                    "template": str(r.get("template", "")),
+                    "ground_truth": r.get("ground_truth"),
+                }
+    questions = list(q_by_id.values())
+
+    q_count = int(data.get("question_count") or len(questions))
+    raw_limit_val = data.get("raw_limit")
+    c1_ids = {str(r.get("id", "")) for r in all_records.get("raw_csv", []) if r.get("id")}
+    raw_q_count = int(raw_limit_val) if isinstance(raw_limit_val, int) else (len(c1_ids) or len(questions))
+    repeats_c2_to_8 = int(
+        data.get("repeats_c2_to_8")
+        or data.get("repeats_c2_to_6")
+        or max(
+            (int(r.get("repeat", 1)) for ck, lst in all_records.items() if ck != "raw_csv" for r in lst),
+            default=3,
+        )
+    )
+
+    present_conditions, cond_stats, matched_c1_ids, matched_subset_stats, table_c_stats, verdict_stats = (
+        _compute_all_report_summaries(
+            all_records,
+            question_count=q_count,
+            raw_question_count=raw_q_count,
+            repeats_c2_to_8=repeats_c2_to_8,
+            include_verdict_stats=True,
+        )
+    )
+    scope_label = f"{len(questions)}-Q evaluated set"
+    return _format_benchmark_report(
+        questions=questions,
+        present_conditions=present_conditions,
+        cond_stats=cond_stats,
+        matched_c1_ids=matched_c1_ids,
+        matched_subset_stats=matched_subset_stats,
+        table_c_stats=table_c_stats,
+        verdict_stats=verdict_stats,
+        model=str(data.get("model") or "unknown"),
+        provider=str(data.get("provider") or "unknown"),
+        prompt_variant=str(data.get("prompt_variant") or "strict_decline"),
+        repeats_c2_to_8=repeats_c2_to_8,
+        temperature=float(data.get("temperature", 0.0)),
+        max_output_tokens=int(data.get("max_output_tokens", 16000)),
+        raw_subset_n=(raw_q_count if raw_q_count < len(questions) else None),
+        scope_label=scope_label,
+        results_out=results_path,
+        report_only=True,
+    )
+
+
+def run_live_benchmark(
+    *,
+    questions: list[dict[str, Any]],
+    raw_questions: list[dict[str, Any]],
+    bundles: dict[str, StreamBundle],
+    provider: str,
+    api_key: str,
+    base_url: str,
+    model: str,
+    enc: tiktoken.Encoding,
+    repeats_c2_to_8: int,
+    temperature: float,
+    max_output_tokens: int,
+    context_limit: int,
+    concurrency: int,
+    prompt_variant: str,
+    scope_label: str,
+    results_out: Path,
+    selected_conditions: list[tuple[str, str]] | None = None,
+    resume: bool = False,
+) -> str:
+    """Execute live benchmark concurrently across selected conditions with per-record checkpointing & resume."""
+    cond_run_list = selected_conditions if selected_conditions is not None else list(CONDITIONS)
+    workers = max(1, int(concurrency))
+    system_prompt = SYSTEM_PROMPTS[prompt_variant]
+    sys_tok = count_tokens(system_prompt, enc)
+    raw_subset_active = len(raw_questions) < len(questions)
+    majority_baseline = compute_majority_guess_by_template(questions)
+    q_order = {q["id"]: idx for idx, q in enumerate(questions)}
+
+    # Seed from existing results when --resume is passed (preserves other conditions & skips completed records)
+    all_records: dict[str, list[dict[str, Any]]] = {}
+    records_by_key: dict[str, dict[tuple[int, str], dict[str, Any]]] = {}
+    if resume and results_out.exists():
+        loaded = load_existing_results_records(results_out)
+        for ck, lst in loaded.items():
+            idx_map: dict[tuple[int, str], dict[str, Any]] = {}
+            for rec in lst:
+                key = (int(rec.get("repeat", 0)), str(rec.get("id", "")))
+                # Prefer a completed record if duplicates exist
+                if key not in idx_map or _is_record_completed(rec):
+                    idx_map[key] = rec
+            records_by_key[ck] = idx_map
+            all_records[ck] = sorted(
+                idx_map.values(),
+                key=lambda r: (int(r.get("repeat", 0)), q_order.get(str(r.get("id", "")), 10**9), str(r.get("id", ""))),
+            )
+
+    def _save_checkpoint(status: str, *, include_verdict_stats: bool = False) -> tuple[
+        list[tuple[str, str]],
+        dict[str, dict[str, Any]],
+        set[str],
+        dict[str, dict[str, Any]],
+        dict[str, dict[str, Any]],
+        dict[str, dict[str, Any] | None],
+    ]:
+        present_conds, c_stats, matched_ids, m_stats, tc_stats, v_stats = _compute_all_report_summaries(
+            all_records,
+            question_count=len(questions),
+            raw_question_count=len(raw_questions),
+            repeats_c2_to_8=repeats_c2_to_8,
+            include_verdict_stats=include_verdict_stats,
+        )
+        payload = {
+            "status": status,
+            "provider": provider,
+            "model": model,
+            "prompt_variant": prompt_variant,
+            "conditions_requested": [ck for ck, _ in cond_run_list],
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "context_limit": context_limit,
+            "question_count": len(questions),
+            "raw_limit": len(raw_questions) if raw_subset_active else None,
+            "matched_c1_runnable_not_truncated_n": len(matched_ids),
+            "matched_c1_ids": sorted(matched_ids),
+            "repeats_c1": 1,
+            "repeats_c2_to_8": repeats_c2_to_8,
+            "headline_templates": list(HEADLINE_TEMPLATES),
+            "strict_accuracy_rule": "truncated and declined both count as wrong; API errors excluded",
+            "verdict_stats": v_stats,
+            "majority_guess_baseline": majority_baseline,
+            "summary": c_stats,
+            "matched_subset_summary": m_stats,
+            "tool_usage_breakdown": tc_stats,
+            "records": all_records,
+        }
+        _atomic_write_json(results_out, payload)
+        return present_conds, c_stats, matched_ids, m_stats, tc_stats, v_stats
+
+    error_logger = _FirstErrorLogger()
+    quota_event = threading.Event()
+    quota_exhausted = False
+
+    for cond_key, cond_label in cond_run_list:
+        if quota_exhausted or quota_event.is_set():
+            quota_exhausted = True
+            break
+
+        reps = 1 if cond_key == "raw_csv" else repeats_c2_to_8
+        if cond_key == "packet_plus_inspect":
+            tool_mode: str | None = "full"
+        elif cond_key == "bucketed_plus_inspect":
+            tool_mode = "time_range"
+        else:
+            tool_mode = None
+        cond_questions = raw_questions if cond_key == "raw_csv" else questions
+
+        precomputed: list[tuple[dict[str, Any], str, int]] = []
+        for q in cond_questions:
+            prompt = build_condition_prompt(cond_key, q, bundles)
+            precomputed.append((q, prompt, sys_tok + count_tokens(prompt, enc)))
+
+        if cond_key not in records_by_key:
+            records_by_key[cond_key] = {}
+        if cond_key not in all_records:
+            all_records[cond_key] = []
+
+        def _eval_one(rep: int, q: dict[str, Any], prompt: str, est_p_tok: int) -> dict[str, Any]:
+            if quota_event.is_set():
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "template": q["template"],
+                    "streams": q["streams"],
+                    "quota_exhausted": True,
+                    "api_error": True,
+                    "not_runnable": False,
+                    "error": "Aborted after quota exhaustion",
+                }
+            if cond_key == "raw_csv" and (est_p_tok + 512 > context_limit):
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "template": q["template"],
+                    "streams": q["streams"],
+                    "prompt": prompt,
+                    "reply": "",
+                    "ground_truth": q["ground_truth"],
+                    "parsed": None,
+                    "correct": False,
+                    "declined": False,
+                    "truncated": False,
+                    "not_runnable": True,
+                    "api_error": False,
+                    "quota_exhausted": False,
+                    "finish_reason": None,
+                    "error": f"Prompt ({est_p_tok} tok) exceeds context limit ({context_limit})",
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "tool_calls": [],
+                }
+
+            allowed_b = {rel: bundles[rel] for rel in q["streams"]}
+            call = _call_llm_single_question(
+                provider=provider,
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                user_prompt=prompt,
+                allowed_bundles=allowed_b,
+                tool_mode=tool_mode,
+                enc=enc,
+                temperature=temperature,
+                system_prompt=system_prompt,
+                max_output_tokens=max_output_tokens,
+                error_logger=error_logger,
+                stop_event=quota_event,
+            )
+
+            if call.get("quota_exhausted"):
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "template": q["template"],
+                    "streams": q["streams"],
+                    "quota_exhausted": True,
+                    "api_error": True,
+                    "not_runnable": False,
+                    "error": call["error"],
+                }
+
+            if call["not_runnable"] and cond_key == "raw_csv":
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "template": q["template"],
+                    "streams": q["streams"],
+                    "prompt": prompt,
+                    "reply": "",
+                    "ground_truth": q["ground_truth"],
+                    "parsed": None,
+                    "correct": False,
+                    "declined": False,
+                    "truncated": False,
+                    "not_runnable": True,
+                    "api_error": False,
+                    "quota_exhausted": False,
+                    "finish_reason": None,
+                    "error": call["error"],
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "tool_calls": [],
+                }
+
+            is_api_err = bool(call.get("api_error") or call["error"])
+            is_trunc = False if is_api_err else bool(call.get("truncated", False))
+            if is_trunc or is_api_err:
+                grade = {"correct": False, "declined": False, "parsed": None}
+            else:
+                grade = grade_answer(q, call["reply"])
+
+            return {
+                "repeat": rep,
+                "id": q["id"],
+                "template": q["template"],
+                "streams": q["streams"],
+                "prompt": prompt,
+                "reply": call["reply"],
+                "ground_truth": q["ground_truth"],
+                "parsed": grade.get("parsed"),
+                "correct": (False if (is_trunc or is_api_err) else bool(grade["correct"])),
+                "declined": (False if (is_trunc or is_api_err) else bool(grade.get("declined", False))),
+                "truncated": is_trunc,
+                "not_runnable": False,
+                "api_error": is_api_err,
+                "quota_exhausted": False,
+                "finish_reason": call.get("finish_reason"),
+                "error": call["error"],
+                "prompt_tokens": int(call["prompt_tokens"]),
+                "completion_tokens": int(call["completion_tokens"]),
+                "tool_calls": call["tool_calls"],
+            }
+
+        n_q = len(precomputed)
+        log_step = 1 if n_q <= 20 else 10
+
+        for rep in range(1, reps + 1):
+            if quota_exhausted or quota_event.is_set():
+                quota_exhausted = True
+                break
+
+            t_rep0 = time.monotonic()
+            done_cnt = 0
+            err_cnt = 0
+            nr_cnt = 0
+            trunc_cnt = 0
+            decl_cnt = 0
+            ok_cnt = 0
+            tc_cnt = 0
+            skipped_cnt = 0
+
+            pending: list[tuple[int, dict[str, Any], str, int]] = []
+            for idx, (q, prompt, est_p_tok) in enumerate(precomputed):
+                existing = records_by_key[cond_key].get((rep, q["id"]))
+                if resume and existing is not None and _is_record_completed(existing):
+                    skipped_cnt += 1
+                    done_cnt += 1
+                    if existing.get("not_runnable"):
+                        nr_cnt += 1
+                    else:
+                        if existing.get("truncated"):
+                            trunc_cnt += 1
+                        elif existing.get("declined"):
+                            decl_cnt += 1
+                        elif existing.get("correct"):
+                            ok_cnt += 1
+                        tc_cnt += len(existing.get("tool_calls") or [])
+                else:
+                    pending.append((idx, q, prompt, est_p_tok))
+
+            if skipped_cnt > 0:
+                print(
+                    f"[{cond_label}] rep {rep}/{reps}: skipping {skipped_cnt}/{n_q} already-completed records (--resume)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            if not pending:
+                continue
+
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                future_to_idx = {
+                    pool.submit(_eval_one, rep, q, prompt, est_p_tok): idx
+                    for idx, q, prompt, est_p_tok in pending
+                }
+                for fut in as_completed(future_to_idx):
+                    if fut.cancelled():
+                        continue
+                    rec = fut.result()
+                    if rec.get("quota_exhausted"):
+                        quota_exhausted = True
+                        quota_event.set()
+                        for other_f in future_to_idx:
+                            other_f.cancel()
+                        continue
+
+                    # Checkpoint completed/error record immediately on the main thread
+                    records_by_key[cond_key][(rep, rec["id"])] = rec
+                    all_records[cond_key] = sorted(
+                        records_by_key[cond_key].values(),
+                        key=lambda r: (
+                            int(r.get("repeat", 0)),
+                            q_order.get(str(r.get("id", "")), 10**9),
+                            str(r.get("id", "")),
+                        ),
+                    )
+                    _save_checkpoint("in_progress", include_verdict_stats=False)
+
+                    done_cnt += 1
+                    if rec["not_runnable"]:
+                        nr_cnt += 1
+                    elif _is_record_api_error(rec):
+                        err_cnt += 1
+                    else:
+                        if rec["truncated"]:
+                            trunc_cnt += 1
+                        elif rec["declined"]:
+                            decl_cnt += 1
+                        elif rec["correct"]:
+                            ok_cnt += 1
+                        tc_cnt += len(rec["tool_calls"])
+                    if done_cnt % log_step == 0 or done_cnt == n_q:
+                        eval_so_far = done_cnt - nr_cnt - err_cnt
+                        acc_so_far = (100.0 * ok_cnt / eval_so_far) if eval_so_far > 0 else 0.0
+                        elapsed = time.monotonic() - t_rep0
+                        print(
+                            f"[{cond_label}] rep {rep}/{reps}: {done_cnt}/{n_q} "
+                            f"(strict_acc={acc_so_far:5.1f}%, trunc={trunc_cnt}, decl={decl_cnt}, api_err={err_cnt}, nr={nr_cnt}, tools={tc_cnt}, {elapsed:5.1f}s)",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+
+            if quota_exhausted:
+                break
+
+    if quota_exhausted:
+        _save_checkpoint("quota_exhausted", include_verdict_stats=False)
+        return f"Saved completed progress to `{results_out}`.\n{QUOTA_EXHAUSTED_MSG}"
+
+    present_conditions, cond_stats, matched_c1_ids, matched_subset_stats, table_c_stats, verdict_stats = (
+        _save_checkpoint("completed", include_verdict_stats=True)
+    )
+    return _format_benchmark_report(
+        questions=questions,
+        present_conditions=present_conditions,
+        cond_stats=cond_stats,
+        matched_c1_ids=matched_c1_ids,
+        matched_subset_stats=matched_subset_stats,
+        table_c_stats=table_c_stats,
+        verdict_stats=verdict_stats,
+        model=model,
+        provider=provider,
+        prompt_variant=prompt_variant,
+        repeats_c2_to_8=repeats_c2_to_8,
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+        raw_subset_n=(len(raw_questions) if raw_subset_active else None),
+        scope_label=scope_label,
+        results_out=results_out,
+        report_only=False,
+    )
 
 
 def main() -> None:
@@ -2631,6 +3432,12 @@ def main() -> None:
     parser.add_argument("--nab-dir", type=Path, default=Path("/tmp/NAB"), help="Path to local numenta/NAB clone.")
     parser.add_argument("--answer-key", type=Path, default=DEFAULT_ANSWER_KEY_PATH, help="Locked answer key JSON path.")
     parser.add_argument("--results-out", type=Path, default=None, help="Output JSON path (default: qa_results_<model>.json).")
+    parser.add_argument(
+        "--conditions",
+        type=str,
+        default=None,
+        help="Comma-separated condition numbers/keys to run in order, e.g. '2,3,5,7' (default: all 1-8).",
+    )
     parser.add_argument("--repeats", type=int, default=3, help="Repeats for Conditions 2-8 (Condition 1 always runs once; default: 3).")
     parser.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature (default: 0.0).")
     parser.add_argument("--max-output-tokens", type=int, default=16000, help="Max output tokens per turn including reasoning tokens (default: 16000).")
@@ -2642,6 +3449,16 @@ def main() -> None:
         default="strict_decline",
         help="System prompt variant: 'strict_decline' (decline if unsure) or 'estimate_ok' (best estimate from summaries/samples).",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from existing --results-out file: skip completed records and merge new conditions into the same file.",
+    )
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="Rebuild and print the Markdown report (with bootstrap CIs & McNemar's tests) from an existing results JSON without calling any API.",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Draw a deterministic stratified sample (seed 0) of N questions across templates and streams.")
     parser.add_argument("--raw-limit", type=int, default=None, help="Cap Condition 1 (Raw CSV) to a stratified sample of N questions from the active set (seed 0); Conditions 2-8 stay on the full active set.")
     parser.add_argument("--max-context-tokens", type=int, default=None, help="Override model context limit for Condition 1 not-runnable check.")
@@ -2652,8 +3469,7 @@ def main() -> None:
     parser.add_argument("--yes", action="store_true", help="Skip interactive confirmation prompt before live LLM calls.")
     args = parser.parse_args()
 
-    # Step 1: Always generate & lock the full templated answer key FIRST strictly from real NAB raw CSVs + windows
-    all_questions, skips = build_locked_answer_key(args.nab_dir, args.answer_key)
+    selected_conditions = parse_conditions_arg(args.conditions)
 
     provider, api_key, base_url, model = resolve_llm_config(
         provider_arg=args.provider,
@@ -2667,6 +3483,14 @@ def main() -> None:
         if args.results_out is not None
         else default_results_path_for_model(model, prompt_variant)
     )
+
+    if args.report_only:
+        cond_filter = selected_conditions if args.conditions is not None else None
+        print(rebuild_report_from_results_file(results_out, conditions_filter=cond_filter))
+        return
+
+    # Step 1: Always generate & lock the full templated answer key FIRST strictly from real NAB raw CSVs + windows
+    all_questions, skips = build_locked_answer_key(args.nab_dir, args.answer_key)
     enc = get_tokenizer(model if api_key else None)
     context_limit = infer_context_limit(model, args.max_context_tokens)
 
@@ -2686,6 +3510,9 @@ def main() -> None:
     else:
         raw_questions = run_questions
 
+    existing_records = load_existing_results_records(results_out) if args.resume else None
+    output_token_means, output_means_source = load_last_output_token_means(results_out)
+
     # Strict no-fallback rule: if no API key is set (or --dry-run), run dry-run ONLY and never report accuracy
     if args.dry_run or not api_key:
         if not args.dry_run and not api_key:
@@ -2701,11 +3528,16 @@ def main() -> None:
                 scope_label=scope_label,
                 prompt_variant=prompt_variant,
                 results_out=results_out,
+                selected_conditions=selected_conditions,
+                repeats_c2_to_8=max(1, args.repeats),
+                existing_records=existing_records,
+                output_token_means=output_token_means,
+                output_means_source=output_means_source,
             )
         )
         return
 
-    # Step 3: Print estimated total input tokens per condition and stop for confirmation unless --yes
+    # Step 3: Print estimated total input & output tokens per condition and stop for confirmation unless --yes
     est = estimate_input_tokens_per_condition(
         run_questions,
         bundles,
@@ -2714,19 +3546,38 @@ def main() -> None:
         context_limit=context_limit,
         raw_questions=raw_questions,
         system_prompt=system_prompt,
+        selected_conditions=selected_conditions,
+        existing_records=existing_records,
+        output_token_means=output_token_means,
     )
     raw_cap_str = f", raw_limit={len(raw_questions)}" if len(raw_questions) < len(run_questions) else ""
-    print(f"Pre-flight token estimate for `{model}` ({provider}, variant=`{prompt_variant}`, {len(run_questions)} questions{raw_cap_str}, context_limit={context_limit:,}, out={results_out.name}):")
-    grand_total = 0
-    for ck, clbl in CONDITIONS:
+    resume_str = ", resume=ON" if args.resume else ""
+    out_src_str = f", output_means={output_means_source.name}" if output_means_source is not None else ""
+    print(
+        f"Pre-flight token estimate for `{model}` ({provider}, variant=`{prompt_variant}`, "
+        f"{len(run_questions)} questions{raw_cap_str}{resume_str}{out_src_str}, "
+        f"context_limit={context_limit:,}, out={results_out.name}):"
+    )
+    grand_in = 0
+    grand_out = 0
+    any_out = False
+    for ck, clbl in selected_conditions:
         e = est[ck]
-        grand_total += e["est_input_tokens_total"]
+        grand_in += e["est_input_tokens_total"]
         note = " (+tool round trips)" if ck in ("packet_plus_inspect", "bucketed_plus_inspect") else ""
+        if e["est_output_tokens_total"] is not None:
+            any_out = True
+            grand_out += e["est_output_tokens_total"]
+            out_col = f"{e['est_output_tokens_total']:>10,} ({e['mean_output_tokens_per_q']:,.1f}/Q)"
+        else:
+            out_col = "       n/a"
+        skip_col = f" (skip {e['skipped_resume_calls']})" if e["skipped_resume_calls"] > 0 else ""
         print(
-            f"  {clbl:48s} | reps={e['repeats']} | target={e['target_questions']:3d} | runnable={e['runnable_questions']:3d} "
-            f"| not_runnable={e['not_runnable_questions']:3d} | est_input_tokens={e['est_input_tokens_total']:>11,}{note}"
+            f"  {clbl:48s} | reps={e['repeats']} | rem={e['remaining_calls']:4d}{skip_col:11s} "
+            f"| est_in={e['est_input_tokens_total']:>10,}{note:20s} | est_out={out_col}"
         )
-    print(f"  {'TOTAL ESTIMATED INPUT TOKENS':48s} | {grand_total:>11,}\n")
+    out_tot_str = f"{grand_out:>10,}" if any_out else "       n/a"
+    print(f"  {'TOTAL ESTIMATED TOKENS':48s} | est_in={grand_in:>10,} | est_out={out_tot_str}\n")
 
     if not args.yes:
         if not sys.stdin.isatty():
@@ -2754,6 +3605,8 @@ def main() -> None:
         prompt_variant=prompt_variant,
         scope_label=scope_label,
         results_out=results_out,
+        selected_conditions=selected_conditions,
+        resume=args.resume,
     )
     print(report)
 

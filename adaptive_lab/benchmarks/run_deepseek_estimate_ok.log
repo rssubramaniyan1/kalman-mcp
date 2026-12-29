@@ -1,0 +1,166 @@
+Pre-flight token estimate for `accounts/fireworks/models/deepseek-v4p1-flash` (openai, variant=`estimate_ok`, 239 questions, raw_limit=60, context_limit=131,072, out=qa_results_deepseek-v4p1-flash_estimate_ok.json):
+  1. Raw CSV                                       | reps=1 | target= 60 | runnable= 39 | not_runnable= 21 | est_input_tokens=  1,933,826
+  2. Compact packet only                           | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    538,545
+  3. Compact packet + inspect_window               | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    550,797 (+tool round trips)
+  4. Uniformly downsampled CSV                     | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    545,439
+  5. Bucketed aggregates (min/mean/max)            | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    548,235
+  6. STREAM+DRIFT + downsampled                    | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    542,196
+  7. Bucketed aggregates + inspect_window          | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    558,141 (+tool round trips)
+  8. Hybrid: DRIFT+WIN+buckets (post-hoc design)   | reps=3 | target=239 | runnable=239 | not_runnable=  0 | est_input_tokens=    549,924
+  TOTAL ESTIMATED INPUT TOKENS                     |   5,767,103
+
+Proceed with live LLM API calls? [y/N]: [1. Raw CSV] rep 1/1: 10/60 (strict_acc=100.0%, trunc=0, decl=0, err=0, nr=0, tools=0,  13.9s)
+[1. Raw CSV] rep 1/1: 20/60 (strict_acc= 94.1%, trunc=1, decl=0, err=0, nr=3, tools=0,  57.9s)
+[1. Raw CSV] rep 1/1: 30/60 (strict_acc= 87.0%, trunc=3, decl=0, err=0, nr=7, tools=0,  86.0s)
+[1. Raw CSV] rep 1/1: 40/60 (strict_acc= 83.9%, trunc=5, decl=0, err=0, nr=9, tools=0, 105.6s)
+[1. Raw CSV] rep 1/1: 50/60 (strict_acc= 83.9%, trunc=5, decl=0, err=0, nr=19, tools=0, 105.6s)
+[1. Raw CSV] rep 1/1: 60/60 (strict_acc= 69.2%, trunc=12, decl=0, err=0, nr=21, tools=0, 174.7s)
+[2. Compact packet only] rep 1/3: 10/239 (strict_acc=  0.0%, trunc=0, decl=0, err=10, nr=0, tools=0,  49.3s)
+[2. Compact packet only] rep 1/3: 20/239 (strict_acc=  0.0%, trunc=0, decl=0, err=20, nr=0, tools=0,  74.5s)
+[2. Compact packet only] rep 1/3: 30/239 (strict_acc=  0.0%, trunc=0, decl=0, err=30, nr=0, tools=0,  99.8s)
+[2. Compact packet only] rep 1/3: 40/239 (strict_acc=  0.0%, trunc=0, decl=0, err=40, nr=0, tools=0, 147.9s)
+[2. Compact packet only] rep 1/3: 50/239 (strict_acc=  0.0%, trunc=0, decl=0, err=50, nr=0, tools=0, 172.9s)
+[2. Compact packet only] rep 1/3: 60/239 (strict_acc=  0.0%, trunc=0, decl=0, err=60, nr=0, tools=0, 198.2s)
+[2. Compact packet only] rep 1/3: 70/239 (strict_acc=  0.0%, trunc=0, decl=0, err=70, nr=0, tools=0, 224.6s)
+Pre-flight token estimate for `accounts/fireworks/models/deepseek-v4p1-flash` (openai, variant=`estimate_ok`, 239 questions, raw_limit=60, resume=ON, output_means=qa_results_deepseek-v4p1-flash.json, context_limit=131,072, out=qa_results_deepseek-v4p1-flash_estimate_ok.json):
+  3. Compact packet + inspect_window               | reps=1 | rem= 239            | est_in=   183,599 (+tool round trips) | est_out=   850,482 (3,558.5/Q)
+  7. Bucketed aggregates + inspect_window          | reps=1 | rem= 239            | est_in=   186,047 (+tool round trips) | est_out=   938,553 (3,927.0/Q)
+  2. Compact packet only                           | reps=1 | rem= 239            | est_in=   179,515                     | est_out=   398,102 (1,665.7/Q)
+  5. Bucketed aggregates (min/mean/max)            | reps=1 | rem= 239            | est_in=   182,745                     | est_out=   806,553 (3,374.7/Q)
+  TOTAL ESTIMATED TOKENS                           | est_in=   731,906 | est_out= 2,993,690
+
+Proceed with live LLM API calls? [y/N]: [3. Compact packet + inspect_window] rep 1/1: 10/239 (strict_acc= 90.0%, trunc=0, decl=0, api_err=0, nr=0, tools=12,  10.9s)
+[3. Compact packet + inspect_window] rep 1/1: 20/239 (strict_acc= 85.0%, trunc=0, decl=0, api_err=0, nr=0, tools=34,  51.9s)
+[3. Compact packet + inspect_window] rep 1/1: 30/239 (strict_acc= 80.0%, trunc=2, decl=0, api_err=0, nr=0, tools=51, 104.0s)
+[3. Compact packet + inspect_window] rep 1/1: 40/239 (strict_acc= 82.5%, trunc=3, decl=0, api_err=0, nr=0, tools=75, 147.2s)
+[3. Compact packet + inspect_window] rep 1/1: 50/239 (strict_acc= 78.0%, trunc=5, decl=0, api_err=0, nr=0, tools=102, 178.1s)
+[3. Compact packet + inspect_window] rep 1/1: 60/239 (strict_acc= 76.7%, trunc=8, decl=0, api_err=0, nr=0, tools=125, 242.0s)
+[3. Compact packet + inspect_window] rep 1/1: 70/239 (strict_acc= 74.3%, trunc=10, decl=0, api_err=0, nr=0, tools=158, 263.2s)
+[3. Compact packet + inspect_window] rep 1/1: 80/239 (strict_acc= 76.2%, trunc=11, decl=0, api_err=0, nr=0, tools=179, 301.4s)
+[3. Compact packet + inspect_window] rep 1/1: 90/239 (strict_acc= 76.7%, trunc=12, decl=0, api_err=0, nr=0, tools=209, 340.6s)
+[3. Compact packet + inspect_window] rep 1/1: 100/239 (strict_acc= 78.0%, trunc=13, decl=0, api_err=0, nr=0, tools=231, 368.3s)
+[3. Compact packet + inspect_window] rep 1/1: 110/239 (strict_acc= 77.3%, trunc=16, decl=0, api_err=0, nr=0, tools=252, 393.3s)
+[3. Compact packet + inspect_window] rep 1/1: 120/239 (strict_acc= 78.3%, trunc=16, decl=0, api_err=0, nr=0, tools=271, 430.5s)
+[3. Compact packet + inspect_window] rep 1/1: 130/239 (strict_acc= 79.2%, trunc=16, decl=0, api_err=0, nr=0, tools=293, 448.3s)
+[3. Compact packet + inspect_window] rep 1/1: 140/239 (strict_acc= 79.3%, trunc=18, decl=0, api_err=0, nr=0, tools=311, 472.1s)
+[3. Compact packet + inspect_window] rep 1/1: 150/239 (strict_acc= 80.0%, trunc=19, decl=0, api_err=0, nr=0, tools=336, 521.2s)
+[3. Compact packet + inspect_window] rep 1/1: 160/239 (strict_acc= 78.1%, trunc=23, decl=0, api_err=0, nr=0, tools=355, 560.4s)
+[3. Compact packet + inspect_window] rep 1/1: 170/239 (strict_acc= 78.8%, trunc=23, decl=0, api_err=0, nr=0, tools=380, 581.4s)
+[3. Compact packet + inspect_window] rep 1/1: 180/239 (strict_acc= 78.3%, trunc=25, decl=0, api_err=0, nr=0, tools=398, 629.0s)
+[3. Compact packet + inspect_window] rep 1/1: 190/239 (strict_acc= 78.9%, trunc=25, decl=0, api_err=0, nr=0, tools=425, 649.9s)
+[3. Compact packet + inspect_window] rep 1/1: 200/239 (strict_acc= 79.0%, trunc=27, decl=0, api_err=0, nr=0, tools=446, 719.2s)
+[3. Compact packet + inspect_window] rep 1/1: 210/239 (strict_acc= 79.5%, trunc=27, decl=0, api_err=0, nr=0, tools=469, 732.5s)
+[3. Compact packet + inspect_window] rep 1/1: 220/239 (strict_acc= 79.5%, trunc=28, decl=0, api_err=0, nr=0, tools=489, 758.7s)
+[3. Compact packet + inspect_window] rep 1/1: 230/239 (strict_acc= 79.1%, trunc=31, decl=0, api_err=0, nr=0, tools=508, 805.7s)
+[3. Compact packet + inspect_window] rep 1/1: 239/239 (strict_acc= 77.8%, trunc=35, decl=0, api_err=0, nr=0, tools=533, 918.7s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 10/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=10,  10.3s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 20/239 (strict_acc= 95.0%, trunc=0, decl=0, api_err=0, nr=0, tools=35,  69.7s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 30/239 (strict_acc= 86.7%, trunc=3, decl=0, api_err=0, nr=0, tools=51, 108.8s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 40/239 (strict_acc= 82.5%, trunc=4, decl=0, api_err=0, nr=0, tools=75, 150.0s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 50/239 (strict_acc= 82.0%, trunc=6, decl=0, api_err=0, nr=0, tools=91, 210.2s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 60/239 (strict_acc= 81.7%, trunc=7, decl=0, api_err=0, nr=0, tools=120, 249.1s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 70/239 (strict_acc= 78.6%, trunc=11, decl=0, api_err=0, nr=0, tools=160, 266.8s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 80/239 (strict_acc= 78.8%, trunc=12, decl=0, api_err=0, nr=0, tools=182, 320.5s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 90/239 (strict_acc= 78.9%, trunc=14, decl=0, api_err=0, nr=0, tools=202, 346.2s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 100/239 (strict_acc= 79.0%, trunc=15, decl=0, api_err=0, nr=0, tools=224, 362.5s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 110/239 (strict_acc= 80.0%, trunc=16, decl=0, api_err=0, nr=0, tools=243, 387.6s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 120/239 (strict_acc= 80.0%, trunc=17, decl=0, api_err=0, nr=0, tools=259, 411.7s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 130/239 (strict_acc= 80.8%, trunc=18, decl=0, api_err=0, nr=0, tools=276, 437.7s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 140/239 (strict_acc= 79.3%, trunc=21, decl=0, api_err=0, nr=0, tools=298, 511.2s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 150/239 (strict_acc= 78.0%, trunc=25, decl=0, api_err=0, nr=0, tools=317, 541.6s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 160/239 (strict_acc= 77.5%, trunc=27, decl=0, api_err=0, nr=0, tools=344, 579.5s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 170/239 (strict_acc= 77.6%, trunc=29, decl=0, api_err=0, nr=0, tools=372, 634.0s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 180/239 (strict_acc= 77.8%, trunc=31, decl=0, api_err=0, nr=0, tools=390, 650.0s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 190/239 (strict_acc= 77.9%, trunc=33, decl=0, api_err=0, nr=0, tools=421, 688.0s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 200/239 (strict_acc= 78.0%, trunc=34, decl=0, api_err=0, nr=0, tools=440, 731.0s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 210/239 (strict_acc= 78.6%, trunc=35, decl=0, api_err=0, nr=0, tools=471, 795.1s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 220/239 (strict_acc= 78.6%, trunc=37, decl=0, api_err=0, nr=0, tools=505, 808.4s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 230/239 (strict_acc= 79.1%, trunc=38, decl=0, api_err=0, nr=0, tools=554, 841.4s)
+[7. Bucketed aggregates + inspect_window] rep 1/1: 239/239 (strict_acc= 77.0%, trunc=44, decl=0, api_err=0, nr=0, tools=602, 938.3s)
+[2. Compact packet only] rep 1/1: 10/239 (strict_acc= 90.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  20.0s)
+[2. Compact packet only] rep 1/1: 20/239 (strict_acc= 75.0%, trunc=1, decl=0, api_err=0, nr=0, tools=0,  72.0s)
+[2. Compact packet only] rep 1/1: 30/239 (strict_acc= 70.0%, trunc=3, decl=0, api_err=0, nr=0, tools=0, 110.3s)
+[2. Compact packet only] rep 1/1: 40/239 (strict_acc= 67.5%, trunc=6, decl=0, api_err=0, nr=0, tools=0, 141.1s)
+[2. Compact packet only] rep 1/1: 50/239 (strict_acc= 66.0%, trunc=8, decl=0, api_err=0, nr=0, tools=0, 195.7s)
+[2. Compact packet only] rep 1/1: 60/239 (strict_acc= 66.7%, trunc=9, decl=0, api_err=0, nr=0, tools=0, 263.2s)
+[2. Compact packet only] rep 1/1: 70/239 (strict_acc= 61.4%, trunc=11, decl=1, api_err=0, nr=0, tools=0, 344.5s)
+[2. Compact packet only] rep 1/1: 80/239 (strict_acc= 61.2%, trunc=13, decl=2, api_err=0, nr=0, tools=0, 367.9s)
+[2. Compact packet only] rep 1/1: 90/239 (strict_acc= 61.1%, trunc=16, decl=2, api_err=0, nr=0, tools=0, 420.2s)
+[2. Compact packet only] rep 1/1: 100/239 (strict_acc= 64.0%, trunc=17, decl=2, api_err=0, nr=0, tools=0, 482.5s)
+[2. Compact packet only] rep 1/1: 110/239 (strict_acc= 61.8%, trunc=22, decl=2, api_err=0, nr=0, tools=0, 536.3s)
+[2. Compact packet only] rep 1/1: 120/239 (strict_acc= 60.0%, trunc=24, decl=2, api_err=0, nr=0, tools=0, 581.1s)
+[2. Compact packet only] rep 1/1: 130/239 (strict_acc= 60.0%, trunc=25, decl=3, api_err=0, nr=0, tools=0, 628.9s)
+[2. Compact packet only] rep 1/1: 140/239 (strict_acc= 60.0%, trunc=25, decl=4, api_err=0, nr=0, tools=0, 689.5s)
+[2. Compact packet only] rep 1/1: 150/239 (strict_acc= 60.7%, trunc=26, decl=4, api_err=0, nr=0, tools=0, 718.5s)
+[2. Compact packet only] rep 1/1: 160/239 (strict_acc= 61.2%, trunc=26, decl=5, api_err=0, nr=0, tools=0, 752.8s)
+[2. Compact packet only] rep 1/1: 170/239 (strict_acc= 60.6%, trunc=27, decl=5, api_err=0, nr=0, tools=0, 774.1s)
+[2. Compact packet only] rep 1/1: 180/239 (strict_acc= 60.6%, trunc=29, decl=5, api_err=0, nr=0, tools=0, 798.6s)
+[2. Compact packet only] rep 1/1: 190/239 (strict_acc= 61.1%, trunc=29, decl=5, api_err=0, nr=0, tools=0, 816.7s)
+[2. Compact packet only] rep 1/1: 200/239 (strict_acc= 61.0%, trunc=30, decl=5, api_err=0, nr=0, tools=0, 886.6s)
+[2. Compact packet only] rep 1/1: 210/239 (strict_acc= 60.5%, trunc=33, decl=5, api_err=0, nr=0, tools=0, 936.4s)
+[2. Compact packet only] rep 1/1: 220/239 (strict_acc= 60.5%, trunc=35, decl=5, api_err=0, nr=0, tools=0, 962.1s)
+[2. Compact packet only] rep 1/1: 230/239 (strict_acc= 59.6%, trunc=38, decl=5, api_err=0, nr=0, tools=0, 1040.7s)
+[2. Compact packet only] rep 1/1: 239/239 (strict_acc= 59.4%, trunc=41, decl=5, api_err=0, nr=0, tools=0, 1144.4s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 10/239 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  51.9s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 20/239 (strict_acc= 80.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0, 127.8s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 30/239 (strict_acc= 66.7%, trunc=4, decl=0, api_err=0, nr=0, tools=0, 194.2s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 40/239 (strict_acc= 70.0%, trunc=6, decl=0, api_err=0, nr=0, tools=0, 241.7s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 50/239 (strict_acc= 62.0%, trunc=11, decl=0, api_err=0, nr=0, tools=0, 326.3s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 60/239 (strict_acc= 60.0%, trunc=12, decl=0, api_err=0, nr=0, tools=0, 380.6s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 70/239 (strict_acc= 58.6%, trunc=14, decl=0, api_err=0, nr=0, tools=0, 456.5s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 80/239 (strict_acc= 56.2%, trunc=17, decl=0, api_err=0, nr=0, tools=0, 499.0s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 90/239 (strict_acc= 56.7%, trunc=18, decl=0, api_err=0, nr=0, tools=0, 559.7s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 100/239 (strict_acc= 57.0%, trunc=21, decl=0, api_err=0, nr=0, tools=0, 605.5s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 110/239 (strict_acc= 58.2%, trunc=23, decl=0, api_err=0, nr=0, tools=0, 656.3s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 120/239 (strict_acc= 58.3%, trunc=24, decl=0, api_err=0, nr=0, tools=0, 716.2s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 130/239 (strict_acc= 56.2%, trunc=27, decl=0, api_err=0, nr=0, tools=0, 756.0s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 140/239 (strict_acc= 54.3%, trunc=32, decl=0, api_err=0, nr=0, tools=0, 845.4s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 150/239 (strict_acc= 54.0%, trunc=33, decl=0, api_err=0, nr=0, tools=0, 885.4s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 160/239 (strict_acc= 53.1%, trunc=34, decl=0, api_err=0, nr=0, tools=0, 943.6s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 170/239 (strict_acc= 53.5%, trunc=36, decl=0, api_err=0, nr=0, tools=0, 998.9s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 180/239 (strict_acc= 54.4%, trunc=38, decl=0, api_err=0, nr=0, tools=0, 1045.1s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 190/239 (strict_acc= 55.3%, trunc=40, decl=0, api_err=0, nr=0, tools=0, 1076.4s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 200/239 (strict_acc= 55.0%, trunc=44, decl=0, api_err=0, nr=0, tools=0, 1133.7s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 210/239 (strict_acc= 55.7%, trunc=45, decl=0, api_err=0, nr=0, tools=0, 1205.3s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 220/239 (strict_acc= 55.9%, trunc=47, decl=0, api_err=0, nr=0, tools=0, 1237.9s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 230/239 (strict_acc= 56.5%, trunc=49, decl=0, api_err=0, nr=0, tools=0, 1276.4s)
+[5. Bucketed aggregates (min/mean/max)] rep 1/1: 239/239 (strict_acc= 56.1%, trunc=53, decl=0, api_err=0, nr=0, tools=0, 1349.9s)
+## QA Benchmark Report — `accounts/fireworks/models/deepseek-v4p1-flash` (openai, variant=`estimate_ok`, conditions=2,3,5,7, 239 questions, C1 raw_limit=60, C1×1 / C2-8×1, temp=0.0, max_out=16000)
+
+### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong; API Errors Excluded) by Condition × Template
+
+| Condition (full 239-Q key) | T1 | T2 | T3 | T4* | T5† | T6 | T7* | T8† |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Majority guess (baseline)** | 6.5% | 2.9% | 44.4% | 25.8% | 12.5% | 73.9% | 66.7% | 20.0% |
+| **2. Compact packet only** | 67.4% | 69.6% | 59.3% | 22.6% | 50.0% | 91.3% | 36.7% | 80.0% |
+| **3. Compact packet + inspect_window** | 87.0% | 100.0% | 74.1% | 32.3% | 100.0% | 100.0% | 46.7% | 40.0% |
+| **5. Bucketed aggregates (min/mean/max)** | 39.1% | 82.6% | 66.7% | 0.0% | 62.5% | 82.6% | 43.3% | 80.0% |
+| **7. Bucketed aggregates + inspect_window** | 100.0% | 100.0% | 59.3% | 6.5% | 100.0% | 100.0% | 56.7% | 60.0% |
+
+> *Notes:* `*T4` and `*T7` are uninformative (excluded from headline verdicts; still shown in Table A). `†T5` (n=8) and `†T8` (n=5) are thin templates (excluded from headline verdicts). Headline verdicts evaluate `T1, T2, T3, T6`.
+
+### Table B: Strict Accuracy, Truncation, Declines & Token Efficiency
+
+| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **2. Compact packet only** | 239/239 | 41 (17.1%) | 5 (2.1%) | 59.4% | 797.7 | 5,238.8 | 6,036.5 | 10,159.9 |
+| **3. Compact packet + inspect_window** | 239/239 | 35 (14.6%) | 0 (0.0%) | 77.8% | 6,654.6 | 4,622.5 | 11,277.2 | 14,490.5 |
+| **5. Bucketed aggregates (min/mean/max)** | 239/239 | 53 (22.2%) | 0 (0.0%) | 56.1% | 804.7 | 6,992.1 | 7,796.8 | 13,906.2 |
+| **7. Bucketed aggregates + inspect_window** | 239/239 | 44 (18.4%) | 0 (0.0%) | 77.0% | 7,272.1 | 5,210.8 | 12,482.9 | 16,214.2 |
+
+### Table C: `inspect_window` Usage & Strict Accuracy Split (C3 vs C7)
+
+| Condition | Called `inspect_window` | Strict Acc WITH Call | Strict Acc WITHOUT Call |
+| :--- | :---: | :---: | :---: |
+| **3. Compact packet + inspect_window** | 235/239 (98.3%) | 77.5% | 100.0% |
+| **7. Bucketed aggregates + inspect_window** | 238/239 (99.6%) | 76.9% | 100.0% |
+
+> **TRUNCATION WARNING:** Conditions exceeding 10% truncation: 2. Compact packet only: 17.1%, 3. Compact packet + inspect_window: 14.6%, 5. Bucketed aggregates (min/mean/max): 22.2%, 7. Bucketed aggregates + inspect_window: 18.4%. Only verdicts comparing an affected condition are suppressed.
+
+### Plain Verdicts (Strict Headline Accuracy on `T1, T2, T3, T6`; Excludes Uninformative T4/T7 & Thin T5/T8)
+- **With tool (C3 vs C7):** SUPPRESSED (>10% truncated in 3. Compact packet + inspect_window: 14.6%, 7. Bucketed aggregates + inspect_window: 18.4%)
+- **Without tool (C2 vs C5):** SUPPRESSED (>10% truncated in 2. Compact packet only: 17.1%, 5. Bucketed aggregates (min/mean/max): 22.2%)
+- **Packet vs C6:** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design) is kept in Tables A & B for reference and excluded from verdicts.
+
+Full prompts, replies, grades, and tool traces saved to `/mnt/internal_1tb/kalman_mcp/adaptive_lab/benchmarks/qa_results_deepseek-v4p1-flash_estimate_ok.json`.

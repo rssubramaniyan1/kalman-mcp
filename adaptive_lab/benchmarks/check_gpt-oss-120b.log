@@ -1,0 +1,79 @@
+Pre-flight token estimate for `accounts/fireworks/models/gpt-oss-120b` (openai, variant=`estimate_ok`, 20 questions, output_means=qa_results_deepseek-v4p1-flash_estimate_ok.json, context_limit=131,072, out=check_gpt-oss-120b.json):
+  3. Compact packet + inspect_window               | reps=1 | rem=  20            | est_in=    16,114 (+tool round trips) | est_out=    92,450 (4,622.5/Q)
+  2. Compact packet only                           | reps=1 | rem=  20            | est_in=    15,742                     | est_out=   104,776 (5,238.8/Q)
+  TOTAL ESTIMATED TOKENS                           | est_in=    31,856 | est_out=   197,226
+
+Proceed with live LLM API calls? [y/N]: [API ERROR (HTTP 404:NOT_FOUND)] status=HTTP 404 | Model not found, inaccessible, and/or not deployed
+[3. Compact packet + inspect_window] rep 1/1: 1/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=1, nr=0, tools=0,   0.3s)
+[3. Compact packet + inspect_window] rep 1/1: 2/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=2, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 3/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=3, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 4/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=4, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 5/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=5, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 6/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=6, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 7/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=7, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 8/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=8, nr=0, tools=0,   0.4s)
+[3. Compact packet + inspect_window] rep 1/1: 9/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=9, nr=0, tools=0,   0.5s)
+[3. Compact packet + inspect_window] rep 1/1: 10/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=10, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 11/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=11, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 12/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=12, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 13/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=13, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 14/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=14, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 15/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=15, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 16/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=16, nr=0, tools=0,   0.6s)
+[3. Compact packet + inspect_window] rep 1/1: 17/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=17, nr=0, tools=0,   0.7s)
+[3. Compact packet + inspect_window] rep 1/1: 18/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=18, nr=0, tools=0,   0.7s)
+[3. Compact packet + inspect_window] rep 1/1: 19/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=19, nr=0, tools=0,   0.7s)
+[3. Compact packet + inspect_window] rep 1/1: 20/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=20, nr=0, tools=0,   0.8s)
+[2. Compact packet only] rep 1/1: 1/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=1, nr=0, tools=0,   0.2s)
+[2. Compact packet only] rep 1/1: 2/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=2, nr=0, tools=0,   0.2s)
+[2. Compact packet only] rep 1/1: 3/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=3, nr=0, tools=0,   0.2s)
+[2. Compact packet only] rep 1/1: 4/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=4, nr=0, tools=0,   0.3s)
+[2. Compact packet only] rep 1/1: 5/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=5, nr=0, tools=0,   0.3s)
+[2. Compact packet only] rep 1/1: 6/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=6, nr=0, tools=0,   0.3s)
+[2. Compact packet only] rep 1/1: 7/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=7, nr=0, tools=0,   0.3s)
+[2. Compact packet only] rep 1/1: 8/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=8, nr=0, tools=0,   0.3s)
+[2. Compact packet only] rep 1/1: 9/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=9, nr=0, tools=0,   0.4s)
+[2. Compact packet only] rep 1/1: 10/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=10, nr=0, tools=0,   0.4s)
+[2. Compact packet only] rep 1/1: 11/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=11, nr=0, tools=0,   0.5s)
+[2. Compact packet only] rep 1/1: 12/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=12, nr=0, tools=0,   0.5s)
+[2. Compact packet only] rep 1/1: 13/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=13, nr=0, tools=0,   0.5s)
+[2. Compact packet only] rep 1/1: 14/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=14, nr=0, tools=0,   0.5s)
+[2. Compact packet only] rep 1/1: 15/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=15, nr=0, tools=0,   0.5s)
+[2. Compact packet only] rep 1/1: 16/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=16, nr=0, tools=0,   0.5s)
+[2. Compact packet only] rep 1/1: 17/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=17, nr=0, tools=0,   0.6s)
+[2. Compact packet only] rep 1/1: 18/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=18, nr=0, tools=0,   0.6s)
+[2. Compact packet only] rep 1/1: 19/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=19, nr=0, tools=0,   0.6s)
+[2. Compact packet only] rep 1/1: 20/20 (strict_acc=  0.0%, trunc=0, decl=0, api_err=20, nr=0, tools=0,   0.7s)
+## QA Benchmark Report — `accounts/fireworks/models/gpt-oss-120b` (openai, variant=`estimate_ok`, conditions=2,3, 20 questions, C1×1 / C2-8×1, temp=0.0, max_out=16000)
+
+### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong; API Errors Excluded) by Condition × Template
+
+| Condition (sampled 20-Q subset) | T1 | T2 | T3 | T4* | T5† | T6 | T7* | T8† |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Majority guess (baseline)** | 33.3% | 20.0% | 50.0% | 33.3% | 100.0% | 50.0% | 66.7% | 100.0% |
+| **2. Compact packet only** | n/r | n/r | n/r | n/r | n/r | n/r | n/r | n/r |
+| **3. Compact packet + inspect_window** | n/r | n/r | n/r | n/r | n/r | n/r | n/r | n/r |
+
+> *Notes:* `*T4` and `*T7` are uninformative (excluded from headline verdicts; still shown in Table A). `†T5` (n=1) and `†T8` (n=1) are thin templates (excluded from headline verdicts). Headline verdicts evaluate `T1, T2, T3, T6`.
+
+### Table B: Strict Accuracy, Truncation, Declines & Token Efficiency
+
+| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **2. Compact packet only** | 0/20 (20 api err excl.) | 0 (0.0%) | 0 (0.0%) | 0.0% | 0.0 | 0.0 | 0.0 | ∞ |
+| **3. Compact packet + inspect_window** | 0/20 (20 api err excl.) | 0 (0.0%) | 0 (0.0%) | 0.0% | 0.0 | 0.0 | 0.0 | ∞ |
+
+### Table C: `inspect_window` Usage & Strict Accuracy Split (C3 vs C7)
+
+| Condition | Called `inspect_window` | Strict Acc WITH Call | Strict Acc WITHOUT Call |
+| :--- | :---: | :---: | :---: |
+| **3. Compact packet + inspect_window** | 0/0 (0.0%) | n/a | n/a |
+
+### Plain Verdicts (Strict Headline Accuracy on `T1, T2, T3, T6`; Excludes Uninformative T4/T7 & Thin T5/T8)
+- **With tool (C3 vs C7):** SKIPPED (not run: 7. Bucketed aggregates + inspect_window)
+- **Without tool (C2 vs C5):** SKIPPED (not run: 5. Bucketed aggregates (min/mean/max))
+- **Packet vs C6 (C2 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- **Packet+tool vs C6 (C3 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design) is kept in Tables A & B for reference and excluded from verdicts.
+
+Full prompts, replies, grades, and tool traces saved to `adaptive_lab/benchmarks/check_gpt-oss-120b.json`.

@@ -1,0 +1,78 @@
+Pre-flight token estimate for `accounts/fireworks/models/minimax-m3p1-flash` (openai, variant=`estimate_ok`, 20 questions, output_means=qa_results_deepseek-v4p1-flash_estimate_ok.json, context_limit=131,072, out=check_minimax-m3p1-flash.json):
+  3. Compact packet + inspect_window               | reps=1 | rem=  20            | est_in=    16,114 (+tool round trips) | est_out=    92,450 (4,622.5/Q)
+  2. Compact packet only                           | reps=1 | rem=  20            | est_in=    15,742                     | est_out=   104,776 (5,238.8/Q)
+  TOTAL ESTIMATED TOKENS                           | est_in=    31,856 | est_out=   197,226
+
+Proceed with live LLM API calls? [y/N]: [3. Compact packet + inspect_window] rep 1/1: 1/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=2,   2.9s)
+[3. Compact packet + inspect_window] rep 1/1: 2/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=4,   3.0s)
+[3. Compact packet + inspect_window] rep 1/1: 3/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=6,   3.6s)
+[3. Compact packet + inspect_window] rep 1/1: 4/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=8,   3.6s)
+[3. Compact packet + inspect_window] rep 1/1: 5/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=10,   3.9s)
+[3. Compact packet + inspect_window] rep 1/1: 6/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=12,   5.5s)
+[3. Compact packet + inspect_window] rep 1/1: 7/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=14,   6.3s)
+[3. Compact packet + inspect_window] rep 1/1: 8/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=15,   6.3s)
+[3. Compact packet + inspect_window] rep 1/1: 9/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=18,   7.1s)
+[3. Compact packet + inspect_window] rep 1/1: 10/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=19,   9.6s)
+[3. Compact packet + inspect_window] rep 1/1: 11/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=21,  12.2s)
+[3. Compact packet + inspect_window] rep 1/1: 12/20 (strict_acc= 91.7%, trunc=0, decl=0, api_err=0, nr=0, tools=27,  14.8s)
+[3. Compact packet + inspect_window] rep 1/1: 13/20 (strict_acc= 92.3%, trunc=0, decl=0, api_err=0, nr=0, tools=28,  14.9s)
+[3. Compact packet + inspect_window] rep 1/1: 14/20 (strict_acc= 92.9%, trunc=0, decl=0, api_err=0, nr=0, tools=32,  22.1s)
+[3. Compact packet + inspect_window] rep 1/1: 15/20 (strict_acc= 93.3%, trunc=0, decl=0, api_err=0, nr=0, tools=34,  28.2s)
+[3. Compact packet + inspect_window] rep 1/1: 16/20 (strict_acc= 93.8%, trunc=0, decl=0, api_err=0, nr=0, tools=39,  40.2s)
+[3. Compact packet + inspect_window] rep 1/1: 17/20 (strict_acc= 94.1%, trunc=0, decl=0, api_err=0, nr=0, tools=43,  59.6s)
+[3. Compact packet + inspect_window] rep 1/1: 18/20 (strict_acc= 88.9%, trunc=1, decl=0, api_err=0, nr=0, tools=46,  72.3s)
+[3. Compact packet + inspect_window] rep 1/1: 19/20 (strict_acc= 84.2%, trunc=1, decl=0, api_err=0, nr=0, tools=51,  75.5s)
+[3. Compact packet + inspect_window] rep 1/1: 20/20 (strict_acc= 80.0%, trunc=2, decl=0, api_err=0, nr=0, tools=54,  77.5s)
+[2. Compact packet only] rep 1/1: 1/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   1.7s)
+[2. Compact packet only] rep 1/1: 2/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   2.3s)
+[2. Compact packet only] rep 1/1: 3/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   3.5s)
+[2. Compact packet only] rep 1/1: 4/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   3.7s)
+[2. Compact packet only] rep 1/1: 5/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   3.7s)
+[2. Compact packet only] rep 1/1: 6/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   3.8s)
+[2. Compact packet only] rep 1/1: 7/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   6.1s)
+[2. Compact packet only] rep 1/1: 8/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   7.3s)
+[2. Compact packet only] rep 1/1: 9/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   7.5s)
+[2. Compact packet only] rep 1/1: 10/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   7.6s)
+[2. Compact packet only] rep 1/1: 11/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,   9.8s)
+[2. Compact packet only] rep 1/1: 12/20 (strict_acc=100.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  21.3s)
+[2. Compact packet only] rep 1/1: 13/20 (strict_acc= 92.3%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  22.3s)
+[2. Compact packet only] rep 1/1: 14/20 (strict_acc= 92.9%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  29.2s)
+[2. Compact packet only] rep 1/1: 15/20 (strict_acc= 86.7%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  43.9s)
+[2. Compact packet only] rep 1/1: 16/20 (strict_acc= 81.2%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  44.6s)
+[2. Compact packet only] rep 1/1: 17/20 (strict_acc= 82.4%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  50.7s)
+[2. Compact packet only] rep 1/1: 18/20 (strict_acc= 77.8%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  53.9s)
+[2. Compact packet only] rep 1/1: 19/20 (strict_acc= 73.7%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  70.0s)
+[2. Compact packet only] rep 1/1: 20/20 (strict_acc= 75.0%, trunc=0, decl=0, api_err=0, nr=0, tools=0,  86.6s)
+## QA Benchmark Report — `accounts/fireworks/models/minimax-m3p1-flash` (openai, variant=`estimate_ok`, conditions=2,3, 20 questions, C1×1 / C2-8×1, temp=0.0, max_out=16000)
+
+### Table A: Strict Accuracy (Mean ± Std %; Truncated & Declined = Wrong; API Errors Excluded) by Condition × Template
+
+| Condition (sampled 20-Q subset) | T1 | T2 | T3 | T4* | T5† | T6 | T7* | T8† |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0. Majority guess (baseline)** | 33.3% | 20.0% | 50.0% | 33.3% | 100.0% | 50.0% | 66.7% | 100.0% |
+| **2. Compact packet only** | 100.0% | 100.0% | 100.0% | 33.3% | 100.0% | 50.0% | 33.3% | 100.0% |
+| **3. Compact packet + inspect_window** | 100.0% | 100.0% | 100.0% | 0.0% | 100.0% | 100.0% | 66.7% | 100.0% |
+
+> *Notes:* `*T4` and `*T7` are uninformative (excluded from headline verdicts; still shown in Table A). `†T5` (n=1) and `†T8` (n=1) are thin templates (excluded from headline verdicts). Headline verdicts evaluate `T1, T2, T3, T6`.
+
+### Table B: Strict Accuracy, Truncation, Declines & Token Efficiency
+
+| Condition | Runnable Qs | Truncated | Declined | Strict Accuracy | Mean Input Tok / Q | Mean Output Tok / Q | Mean Total Tok / Q | Tokens / Correct Answer |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **2. Compact packet only** | 20/20 | 0 (0.0%) | 0 (0.0%) | 75.0% | 985.5 | 3,339.2 | 4,324.6 | 5,766.2 |
+| **3. Compact packet + inspect_window** | 20/20 | 2 (10.0%) | 0 (0.0%) | 80.0% | 10,158.1 | 3,645.4 | 13,803.5 | 17,254.4 |
+
+### Table C: `inspect_window` Usage & Strict Accuracy Split (C3 vs C7)
+
+| Condition | Called `inspect_window` | Strict Acc WITH Call | Strict Acc WITHOUT Call |
+| :--- | :---: | :---: | :---: |
+| **3. Compact packet + inspect_window** | 20/20 (100.0%) | 80.0% | n/a |
+
+### Plain Verdicts (Strict Headline Accuracy on `T1, T2, T3, T6`; Excludes Uninformative T4/T7 & Thin T5/T8)
+- **With tool (C3 vs C7):** SKIPPED (not run: 7. Bucketed aggregates + inspect_window)
+- **Without tool (C2 vs C5):** SKIPPED (not run: 5. Bucketed aggregates (min/mean/max))
+- **Packet vs C6 (C2 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- **Packet+tool vs C6 (C3 vs C6):** SKIPPED (not run: 6. STREAM+DRIFT + downsampled)
+- *Reminder:* Strict accuracy counts truncated and declined (`{"answer": null}`) as wrong and excludes API errors. `T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; C8 (post-hoc design) is kept in Tables A & B for reference and excluded from verdicts.
+
+Full prompts, replies, grades, and tool traces saved to `adaptive_lab/benchmarks/check_minimax-m3p1-flash.json`.
