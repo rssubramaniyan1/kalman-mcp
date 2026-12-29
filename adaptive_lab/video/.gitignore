@@ -1,0 +1,11 @@
+# Ignore local video toolchain venv, downloaded TTS models, intermediate renders, and final media
+.venv/
+models/
+work/
+renders/
+*.mp4
+*.wav
+*.png
+*.mkv
+*.mov
+__pycache__/
