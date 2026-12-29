@@ -72,6 +72,20 @@ T7_BANDS: tuple[str, ...] = ("0", "1-5", "6-20", "more than 20")
 INSPECT_MAX_CALLS = 3
 INSPECT_MAX_RETURNED_TOKENS = 4000
 INSPECT_BUDGET_EXHAUSTED_MSG = "BUDGET EXHAUSTED, answer now"
+EXACT_AGG_MAX_CALLS = 6
+EXACT_AGG_BUDGET_EXHAUSTED_MSG = "BUDGET EXHAUSTED, answer now"
+EXACT_AGG_OPS: tuple[str, ...] = (
+    "min",
+    "max",
+    "mean",
+    "median",
+    "count",
+    "count_above",
+    "crossings_above",
+    "argmax",
+    "argmin",
+)
+FATAL_HTTP_STATUSES: tuple[int, ...] = (401, 403, 404)
 TRUNCATION_WARN_PCT = 10.0
 
 CONDITIONS: tuple[tuple[str, str], ...] = (
@@ -83,6 +97,16 @@ CONDITIONS: tuple[tuple[str, str], ...] = (
     ("drift_plus_downsample", "6. STREAM+DRIFT + downsampled"),
     ("bucketed_plus_inspect", "7. Bucketed aggregates + inspect_window"),
     ("hybrid_post_hoc", "8. Hybrid: DRIFT+WIN+buckets (post-hoc design)"),
+    ("bucketed_exact_aggregate", "9. Map + exact_aggregate — tool ceiling (not a compression baseline)"),
+    ("packet_exact_aggregate", "10. Packet + exact_aggregate — tool ceiling (not a compression baseline)"),
+)
+DISCOVERY_DEFAULT_CONDITION_KEYS: tuple[str, ...] = (
+    "compact_packet",
+    "packet_plus_inspect",
+    "bucketed_aggregates",
+    "bucketed_plus_inspect",
+    "bucketed_exact_aggregate",
+    "packet_exact_aggregate",
 )
 CONDITION_NUM_TO_KEY: dict[str, str] = {
     str(idx): ck for idx, (ck, _) in enumerate(CONDITIONS, start=1)
@@ -165,10 +189,17 @@ def infer_context_limit(model: str, override: int | None = None) -> int:
     return DEFAULT_CONTEXT_LIMIT
 
 
-def default_results_path_for_model(model: str, prompt_variant: str = "strict_decline") -> Path:
-    """Derive `qa_results_<model>.json` (or `qa_results_<model>_<variant>.json` for non-default variant)."""
+def default_results_path_for_model(
+    model: str,
+    prompt_variant: str = "strict_decline",
+    *,
+    task: str = "lookup",
+) -> Path:
+    """Derive `qa_results_<model>.json` (lookup) or `qa_discovery_<model>.json` (discovery)."""
     base = (model or "unknown").strip().split("/")[-1]
     slug = re.sub(r"[^A-Za-z0-9._-]+", "_", base).strip("_") or "unknown"
+    if task == "discovery":
+        return Path(__file__).resolve().parent / f"qa_discovery_{slug}.json"
     if prompt_variant and prompt_variant != "strict_decline":
         return Path(__file__).resolve().parent / f"qa_results_{slug}_{prompt_variant}.json"
     return Path(__file__).resolve().parent / f"qa_results_{slug}.json"
@@ -1210,6 +1241,302 @@ def _execute_inspect_with_budget(
     return out_str
 
 
+def _parse_flexible_ts(s: str, *, is_end: bool = False) -> datetime:
+    cleaned = str(s).strip()
+    if cleaned.endswith("Z"):
+        cleaned = cleaned[:-1]
+    if "T" in cleaned:
+        cleaned = cleaned.replace("T", " ")
+    if len(cleaned) == 10:
+        cleaned = cleaned + (" 23:59:59" if is_end else " 00:00:00")
+    dt = datetime.fromisoformat(cleaned)
+    return dt.replace(tzinfo=None)
+
+
+def _resolve_allowed_bundle(
+    allowed_bundles: dict[str, StreamBundle],
+    stream: str | None,
+) -> tuple[StreamBundle | None, str | None]:
+    if stream:
+        s_clean = str(stream).strip()
+        bundle = allowed_bundles.get(s_clean)
+        if bundle is None:
+            matches = [b for k, b in allowed_bundles.items() if k.endswith(s_clean) or Path(k).name == s_clean]
+            if len(matches) == 1:
+                bundle = matches[0]
+            else:
+                return None, f"Unknown stream '{stream}'. Allowed streams: {sorted(allowed_bundles.keys())}."
+        return bundle, None
+    if len(allowed_bundles) == 1:
+        return next(iter(allowed_bundles.values())), None
+    return (
+        None,
+        f"Multiple streams in context; pass `stream` explicitly. Allowed streams: {sorted(allowed_bundles.keys())}.",
+    )
+
+
+def execute_exact_aggregate(
+    allowed_bundles: dict[str, StreamBundle],
+    *,
+    op: str,
+    t_start: str | None = None,
+    t_end: str | None = None,
+    threshold: float | None = None,
+    stream: str | None = None,
+) -> str:
+    """Generic server-side exact aggregation over the raw stream (Conditions 9 & 10). Returns one small JSON object."""
+    bundle, err = _resolve_allowed_bundle(allowed_bundles, stream)
+    if err is not None or bundle is None:
+        return json.dumps({"error": err or "Stream resolution failed"})
+
+    op_clean = str(op or "").strip().lower()
+    if op_clean not in EXACT_AGG_OPS:
+        return json.dumps({"error": f"Unknown op '{op}'. Valid ops: {list(EXACT_AGG_OPS)}."})
+
+    st = bundle.stream
+    ts = st.timestamps
+    vals = st.values
+    try:
+        dt0 = _parse_flexible_ts(t_start, is_end=False) if t_start else ts[0]
+        dt1 = _parse_flexible_ts(t_end, is_end=True) if t_end else ts[-1]
+    except ValueError as exc:
+        return json.dumps({"error": f"Invalid timestamp bound: {exc}. Use 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'."})
+
+    idxs = [i for i, t in enumerate(ts) if dt0 <= t <= dt1]
+    if not idxs:
+        return json.dumps(
+            {
+                "error": f"No samples between {dt0.strftime(TS_FMT)} and {dt1.strftime(TS_FMT)} "
+                f"(stream covers {ts[0].strftime(TS_FMT)} to {ts[-1].strftime(TS_FMT)}).",
+                "stream": st.rel_path,
+                "op": op_clean,
+                "count": 0,
+            }
+        )
+
+    sub_vals = vals[idxs]
+    out: dict[str, Any] = {
+        "stream": st.rel_path,
+        "op": op_clean,
+        "t_start": ts[idxs[0]].strftime(TS_FMT),
+        "t_end": ts[idxs[-1]].strftime(TS_FMT),
+        "count": len(idxs),
+    }
+
+    if op_clean == "min":
+        out["result"] = round(float(np.min(sub_vals)), 6)
+    elif op_clean == "max":
+        out["result"] = round(float(np.max(sub_vals)), 6)
+    elif op_clean == "mean":
+        out["result"] = round(float(np.mean(sub_vals)), 6)
+    elif op_clean == "median":
+        out["result"] = round(float(np.median(sub_vals)), 6)
+    elif op_clean == "count":
+        out["result"] = int(len(idxs))
+    elif op_clean in ("count_above", "crossings_above"):
+        if threshold is None:
+            return json.dumps({"error": f"Op '{op_clean}' requires numeric `threshold`."})
+        try:
+            thresh_f = float(threshold)
+        except (TypeError, ValueError):
+            return json.dumps({"error": f"Invalid numeric threshold '{threshold}'."})
+        out["threshold"] = thresh_f
+        if op_clean == "count_above":
+            out["result"] = int(np.sum(sub_vals > thresh_f))
+        else:
+            out["result"] = int(_count_upward_crossings(sub_vals, thresh_f))
+    elif op_clean == "argmax":
+        hi_i = idxs[int(np.argmax(sub_vals))]
+        out["result"] = ts[hi_i].strftime(TS_FMT)
+        out["value"] = round(float(vals[hi_i]), 6)
+    elif op_clean == "argmin":
+        lo_i = idxs[int(np.argmin(sub_vals))]
+        out["result"] = ts[lo_i].strftime(TS_FMT)
+        out["value"] = round(float(vals[lo_i]), 6)
+
+    return json.dumps(out)
+
+
+def _execute_exact_aggregate_with_budget(
+    allowed_bundles: dict[str, StreamBundle],
+    args: dict[str, Any],
+    budget_state: dict[str, int],
+) -> str:
+    """Enforce at most 6 `exact_aggregate` calls per question."""
+    if budget_state["calls"] >= EXACT_AGG_MAX_CALLS:
+        return EXACT_AGG_BUDGET_EXHAUSTED_MSG
+    budget_state["calls"] += 1
+    return execute_exact_aggregate(
+        allowed_bundles,
+        op=str(args.get("op") or ""),
+        t_start=args.get("t_start"),
+        t_end=args.get("t_end"),
+        threshold=args.get("threshold"),
+        stream=args.get("stream"),
+    )
+
+
+def classify_exact_aggregate_argument_error(
+    rec: dict[str, Any],
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Check whether a wrong answer on C9/C10 involved an exact_aggregate argument error (range, op, or threshold).
+
+    Compares recorded call arguments against the answer key's `meta`. Returns
+    {"is_arg_error": bool, "reasons": list[str]} with reasons subset of ["range", "op", "threshold"].
+    """
+    m = meta if meta is not None else (rec.get("meta") or {})
+    tcs = [
+        tc
+        for tc in (rec.get("tool_calls") or [])
+        if str(tc.get("tool") or "") == "exact_aggregate"
+    ]
+    if not tcs:
+        return {"is_arg_error": False, "reasons": []}
+
+    tpl = str(rec.get("template") or "")
+    reasons: set[str] = set()
+
+    def _range_matches_meta(args: dict[str, Any], t0_s: str, t1_s: str) -> bool:
+        a0 = args.get("t_start")
+        a1 = args.get("t_end")
+        if not a0 or not a1:
+            return False
+        try:
+            dt_a0 = _parse_flexible_ts(str(a0), is_end=False)
+            dt_a1 = _parse_flexible_ts(str(a1), is_end=True)
+            dt_m0 = _parse_flexible_ts(t0_s, is_end=False)
+            dt_m1 = _parse_flexible_ts(t1_s, is_end=True)
+        except ValueError:
+            return False
+        return abs((dt_a0 - dt_m0).total_seconds()) <= 60.0 and abs((dt_a1 - dt_m1).total_seconds()) <= 60.0
+
+    def _thresh_matches(val: Any, target: float) -> bool:
+        if val is None:
+            return False
+        try:
+            vf = float(val)
+        except (TypeError, ValueError):
+            return False
+        tol = max(1e-6, 5e-3 * abs(target))
+        return abs(vf - target) <= tol
+
+    # Always inspect tool error previews too (e.g., invalid op/range/threshold errors)
+    for tc in tcs:
+        prev = str(tc.get("result_preview") or "")
+        args = tc.get("args") or {}
+        op = str(args.get("op") or "").strip().lower()
+        if op not in EXACT_AGG_OPS:
+            reasons.add("op")
+        if '"error":' in prev:
+            low = prev.lower()
+            if "threshold" in low:
+                reasons.add("threshold")
+            if "timestamp" in low or "no samples between" in low:
+                reasons.add("range")
+            if "unknown op" in low:
+                reasons.add("op")
+
+    if tpl == "T1":
+        expected_op = "argmax" if m.get("extremum") == "max" else "argmin"
+        ops = [str((tc.get("args") or {}).get("op") or "").lower() for tc in tcs]
+        if expected_op not in ops:
+            reasons.add("op")
+        ts_gt = m.get("timestamp")
+        if ts_gt:
+            dt_gt = _parse_flexible_ts(str(ts_gt), is_end=False)
+            for tc in tcs:
+                args = tc.get("args") or {}
+                if args.get("t_start") or args.get("t_end"):
+                    try:
+                        d0 = _parse_flexible_ts(str(args["t_start"]), is_end=False) if args.get("t_start") else None
+                        d1 = _parse_flexible_ts(str(args["t_end"]), is_end=True) if args.get("t_end") else None
+                        if (d0 is not None and dt_gt < d0) or (d1 is not None and dt_gt > d1):
+                            reasons.add("range")
+                    except ValueError:
+                        reasons.add("range")
+
+    elif tpl == "T2":
+        expected_ops = {"max", "argmax"} if m.get("kind") == "maximum" else {"min", "argmin"}
+        t0_s, t1_s = str(m.get("t0") or ""), str(m.get("t1") or "")
+        if not any(str((tc.get("args") or {}).get("op") or "").lower() in expected_ops for tc in tcs):
+            reasons.add("op")
+        if t0_s and t1_s:
+            if not any(_range_matches_meta(tc.get("args") or {}, t0_s, t1_s) for tc in tcs):
+                reasons.add("range")
+
+    elif tpl in ("T3", "T4"):
+        ops = [str((tc.get("args") or {}).get("op") or "").lower() for tc in tcs]
+        if "median" not in ops:
+            reasons.add("op")
+        # Check if median calls used wrong slices (e.g., full stream or mismatched row count vs prompt)
+        prompt_txt = str(rec.get("prompt") or "")
+        m_last = re.search(r"last\s+(\d+)\s+rows", prompt_txt)
+        m_first = re.search(r"first\s+(\d+)\s+rows", prompt_txt)
+        if m_last and m_first:
+            exp_counts = {int(m_last.group(1)), int(m_first.group(1))}
+            med_calls = [tc for tc in tcs if str((tc.get("args") or {}).get("op") or "").lower() == "median"]
+            for tc in med_calls:
+                prev = str(tc.get("result_preview") or "")
+                try:
+                    obj = json.loads(prev)
+                    cnt = obj.get("count")
+                    if isinstance(cnt, int) and all(abs(cnt - ec) > max(2, int(0.05 * ec)) for ec in exp_counts):
+                        reasons.add("range")
+                except Exception:
+                    pass
+
+    elif tpl == "T5":
+        ops = [str((tc.get("args") or {}).get("op") or "").lower() for tc in tcs]
+        if "mean" not in ops:
+            reasons.add("op")
+        t0_s, t1_s = str(m.get("t0") or ""), str(m.get("t1") or "")
+        if t0_s and t1_s:
+            if not any(_range_matches_meta(tc.get("args") or {}, t0_s, t1_s) for tc in tcs):
+                reasons.add("range")
+
+    elif tpl == "T6":
+        valid_ops = {"max", "argmax", "count_above", "crossings_above"}
+        ops = [str((tc.get("args") or {}).get("op") or "").lower() for tc in tcs]
+        if not any(o in valid_ops for o in ops):
+            reasons.add("op")
+        t0_s, t1_s = str(m.get("t0") or ""), str(m.get("t1") or "")
+        if t0_s and t1_s:
+            if not any(_range_matches_meta(tc.get("args") or {}, t0_s, t1_s) for tc in tcs):
+                reasons.add("range")
+        if "p99_9" in m:
+            target_t = float(m["p99_9"])
+            for tc in tcs:
+                args = tc.get("args") or {}
+                if str(args.get("op") or "").lower() in ("count_above", "crossings_above"):
+                    if not _thresh_matches(args.get("threshold"), target_t):
+                        reasons.add("threshold")
+
+    elif tpl == "T7":
+        ops = [str((tc.get("args") or {}).get("op") or "").lower() for tc in tcs]
+        if "crossings_above" not in ops:
+            reasons.add("op")
+        if "p99" in m:
+            target_t = float(m["p99"])
+            cx_calls = [tc for tc in tcs if str((tc.get("args") or {}).get("op") or "").lower() == "crossings_above"]
+            if cx_calls and not any(_thresh_matches((tc.get("args") or {}).get("threshold"), target_t) for tc in cx_calls):
+                reasons.add("threshold")
+        # Narrowed time range on full-stream T7 question
+        for tc in tcs:
+            args = tc.get("args") or {}
+            if str(args.get("op") or "").lower() == "crossings_above" and (args.get("t_start") or args.get("t_end")):
+                # Only flag if both bounds were set to a small sub-window (check count in preview vs full stream unknown -> skip false positives unless error)
+                pass
+
+    elif tpl == "T8":
+        ops = [str((tc.get("args") or {}).get("op") or "").lower() for tc in tcs]
+        if not (any(o in ("max", "argmax") for o in ops) and "median" in ops):
+            reasons.add("op")
+
+    ordered = [r for r in ("range", "op", "threshold") if r in reasons]
+    return {"is_arg_error": bool(ordered), "reasons": ordered}
+
+
 # ---------------------------------------------------------------------------
 # 5. Deterministic Grader Against Locked Answer Key
 # ---------------------------------------------------------------------------
@@ -1388,6 +1715,37 @@ def run_grader_self_test(
         out_m = execute_inspect_window(multi, stream=first_s, t_start=t_start, t_end=t_start)
         assert f"INSPECT stream={first_s}" in out_m
 
+    # Verify Conditions 9 & 10 exact_aggregate tool contract: all 9 ops, 6-call budget, argument-error classifier
+    st_sample = bundles[sample_rel].stream
+    med_val = float(np.median(st_sample.values))
+    for op_name in EXACT_AGG_OPS:
+        extra = {"threshold": med_val} if op_name in ("count_above", "crossings_above") else {}
+        res_j = json.loads(execute_exact_aggregate(single_b, op=op_name, **extra))
+        assert "error" not in res_j and "result" in res_j, f"exact_aggregate({op_name}) failed: {res_j}"
+        if op_name in ("argmax", "argmin"):
+            assert re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}", str(res_j["result"]))
+    # Missing threshold returns error JSON
+    assert "error" in json.loads(execute_exact_aggregate(single_b, op="count_above"))
+    assert "error" in json.loads(execute_exact_aggregate(single_b, op="crossings_above"))
+    # Budget cap: 6 calls allowed, 7th returns BUDGET EXHAUSTED
+    budget_c9 = {"calls": 0}
+    for _ in range(EXACT_AGG_MAX_CALLS):
+        out_c9 = _execute_exact_aggregate_with_budget(single_b, {"op": "count"}, budget_c9)
+        assert out_c9 != EXACT_AGG_BUDGET_EXHAUSTED_MSG
+    assert _execute_exact_aggregate_with_budget(single_b, {"op": "count"}, budget_c9) == EXACT_AGG_BUDGET_EXHAUSTED_MSG
+    # Argument-error classifier sanity checks
+    t2_q = next(q for q in questions if q["template"] == "T2")
+    ae_wrong_range = classify_exact_aggregate_argument_error(
+        {"template": "T2", "tool_calls": [{"tool": "exact_aggregate", "args": {"op": "max" if t2_q["meta"]["kind"] == "maximum" else "min", "t_start": "1999-01-01", "t_end": "1999-01-02"}}]},
+        meta=t2_q["meta"],
+    )
+    assert ae_wrong_range["is_arg_error"] and "range" in ae_wrong_range["reasons"]
+    ae_ok = classify_exact_aggregate_argument_error(
+        {"template": "T2", "tool_calls": [{"tool": "exact_aggregate", "args": {"op": "max" if t2_q["meta"]["kind"] == "maximum" else "min", "t_start": t2_q["meta"]["t0"], "t_end": t2_q["meta"]["t1"]}}]},
+        meta=t2_q["meta"],
+    )
+    assert not ae_ok["is_arg_error"]
+
     # Verify stratified --limit sampling covers multiple templates & streams deterministically
     sample10 = stratified_sample_questions(questions, 10, seed=0)
     assert len(sample10) == min(10, len(questions))
@@ -1493,6 +1851,63 @@ INSPECT_TOOL_TIMERANGE_ANTHROPIC = {
     "input_schema": INSPECT_TOOL_TIMERANGE_OPENAI["function"]["parameters"],
 }
 
+# Conditions 9 & 10 tool schema: generic exact server-side aggregation over raw stream (budget: 6 calls/Q)
+EXACT_AGG_TOOL_OPENAI = {
+    "type": "function",
+    "function": {
+        "name": "exact_aggregate",
+        "description": (
+            "Compute an exact aggregate statistic server-side on the raw telemetry stream over an "
+            "optional time range [t_start, t_end] (defaults to full stream). Returns one small JSON object."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "stream": {
+                    "type": "string",
+                    "description": "Stream path (required when multiple streams are provided, optional for single stream).",
+                },
+                "op": {
+                    "type": "string",
+                    "enum": list(EXACT_AGG_OPS),
+                    "description": (
+                        "Aggregation operation: min, max, mean, median, count, count_above (requires threshold), "
+                        "crossings_above (requires threshold), argmax (returns timestamp of max), "
+                        "argmin (returns timestamp of min)."
+                    ),
+                },
+                "t_start": {
+                    "type": "string",
+                    "description": "Optional inclusive start date/timestamp 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'.",
+                },
+                "t_end": {
+                    "type": "string",
+                    "description": "Optional inclusive end date/timestamp 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS'.",
+                },
+                "threshold": {
+                    "type": "number",
+                    "description": "Numeric threshold required for 'count_above' and 'crossings_above'.",
+                },
+            },
+            "required": ["op"],
+        },
+    },
+}
+
+EXACT_AGG_TOOL_ANTHROPIC = {
+    "name": "exact_aggregate",
+    "description": EXACT_AGG_TOOL_OPENAI["function"]["description"],
+    "input_schema": EXACT_AGG_TOOL_OPENAI["function"]["parameters"],
+}
+
+DISCOVERY_SYSTEM_PROMPT = (
+    "You are a precise telemetry analyst. Using ONLY the provided data (and the available tool if provided), "
+    "identify up to 5 time ranges in this stream that are most unusual or anomalous. "
+    "Return ONLY a single valid JSON object of the form "
+    "{\"regions\": [{\"t_start\": \"YYYY-MM-DD HH:MM:SS\", \"t_end\": \"YYYY-MM-DD HH:MM:SS\"}, ...]} "
+    "with no extra prose."
+)
+
 
 def build_condition_prompt(
     condition_key: str,
@@ -1537,6 +1952,16 @@ def build_condition_prompt(
             parts.append(
                 f"Hybrid Summary (STREAM+DRIFT, top {b.hybrid_win_rows} WIN rows, {b.hybrid_buckets} mean-only buckets){tag}:\n"
                 f"{b.hybrid_text}"
+            )
+        elif condition_key == "bucketed_exact_aggregate":
+            parts.append(
+                f"Equal-Width Time-Bucket Aggregates{tag} ({b.bucketed_count} buckets; t_start,min,mean,max; "
+                f"you may call `exact_aggregate` up to {EXACT_AGG_MAX_CALLS} times):\n{b.bucketed_csv}"
+            )
+        elif condition_key == "packet_exact_aggregate":
+            parts.append(
+                f"Compact Semantic Packet{tag} "
+                f"(you may call `exact_aggregate` up to {EXACT_AGG_MAX_CALLS} times):\n{b.compact_packet}"
             )
         else:
             raise ValueError(f"Unknown condition: {condition_key}")
@@ -1693,16 +2118,19 @@ def _post_with_retry(
     max_retries: int = 4,
     error_logger: _FirstErrorLogger | None = None,
     stop_event: threading.Event | None = None,
-) -> tuple[httpx.Response | None, str | None, bool]:
+) -> tuple[httpx.Response | None, str | None, str | None]:
     """POST with exponential backoff on HTTP 429/5xx or transient errors.
 
-    Returns (response, error_message, quota_exhausted).
-    Immediately stops without retry on HTTP 402 or quota/credit errors.
+    Returns (response, error_message, stop_reason) where stop_reason is:
+      - None: normal response or exhausted transient retries
+      - "quota_exhausted": HTTP 402 or quota/credit message (stop immediately)
+      - "fatal_error": HTTP 401, 403, or 404 (stop immediately)
+      - "aborted": stop_event already set by another worker
     """
     last_err: str | None = None
     for attempt in range(max_retries + 1):
         if stop_event is not None and stop_event.is_set():
-            return None, "Aborted after quota exhaustion", True
+            return None, "Aborted after fatal/quota stop", "aborted"
         try:
             resp = client.post(url, headers=headers, json=body)
             if resp.status_code >= 400:
@@ -1712,7 +2140,13 @@ def _post_with_retry(
                         error_logger.log_once(kind, resp.status_code, clean_msg)
                     if stop_event is not None:
                         stop_event.set()
-                    return resp, f"HTTP {resp.status_code}: {clean_msg}", True
+                    return resp, f"HTTP {resp.status_code}: {clean_msg}", "quota_exhausted"
+                if resp.status_code in FATAL_HTTP_STATUSES:
+                    if error_logger is not None:
+                        error_logger.log_once(kind, resp.status_code, clean_msg)
+                    if stop_event is not None:
+                        stop_event.set()
+                    return resp, f"HTTP {resp.status_code}: {clean_msg}", "fatal_error"
                 if resp.status_code in (429, 500, 502, 503, 504):
                     if error_logger is not None:
                         error_logger.log_once(kind, resp.status_code, clean_msg)
@@ -1726,14 +2160,14 @@ def _post_with_retry(
                         delay = min(delay, 30.0)
                         if stop_event is not None:
                             if stop_event.wait(timeout=delay):
-                                return None, "Aborted after quota exhaustion", True
+                                return None, "Aborted after fatal/quota stop", "aborted"
                         else:
                             time.sleep(delay)
                         continue
                 elif not _is_context_overflow_error(resp.status_code, resp.text):
                     if error_logger is not None:
                         error_logger.log_once(kind, resp.status_code, clean_msg)
-            return resp, None, False
+            return resp, None, None
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             kind = type(exc).__name__
             last_err = f"{kind}: {exc}"
@@ -1743,12 +2177,12 @@ def _post_with_retry(
                 delay = min(1.5 * (2**attempt), 20.0)
                 if stop_event is not None:
                     if stop_event.wait(timeout=delay):
-                        return None, "Aborted after quota exhaustion", True
+                        return None, "Aborted after fatal/quota stop", "aborted"
                 else:
                     time.sleep(delay)
                 continue
-            return None, last_err, False
-    return None, last_err or "Unknown transport error", False
+            return None, last_err, None
+    return None, last_err or "Unknown transport error", None
 
 
 def _call_llm_single_question(
@@ -1773,22 +2207,47 @@ def _call_llm_single_question(
     tool_calls_log: list[dict[str, Any]] = []
     last_finish_reason: str | None = None
     budget_state = {"calls": 0, "returned_tokens": 0}
-    allow_inspect = tool_mode in ("full", "time_range")
+
+    allow_tools = tool_mode in ("full", "time_range", "exact_aggregate")
     allow_window_id = tool_mode == "full"
-    anthropic_tool = INSPECT_TOOL_ANTHROPIC if allow_window_id else INSPECT_TOOL_TIMERANGE_ANTHROPIC
-    openai_tool = INSPECT_TOOL_OPENAI if allow_window_id else INSPECT_TOOL_TIMERANGE_OPENAI
+    is_exact_agg = tool_mode == "exact_aggregate"
+    eff_system_prompt = (
+        system_prompt.replace("`inspect_window`", "`exact_aggregate`") if is_exact_agg else system_prompt
+    )
+    eff_max_tool_turns = max(max_tool_turns, EXACT_AGG_MAX_CALLS + 2) if is_exact_agg else max_tool_turns
+
+    if is_exact_agg:
+        anthropic_tool = EXACT_AGG_TOOL_ANTHROPIC
+        openai_tool = EXACT_AGG_TOOL_OPENAI
+    elif allow_window_id:
+        anthropic_tool = INSPECT_TOOL_ANTHROPIC
+        openai_tool = INSPECT_TOOL_OPENAI
+    else:
+        anthropic_tool = INSPECT_TOOL_TIMERANGE_ANTHROPIC
+        openai_tool = INSPECT_TOOL_TIMERANGE_OPENAI
+
+    def _run_tool(inp: dict[str, Any]) -> str:
+        if is_exact_agg:
+            return _execute_exact_aggregate_with_budget(allowed_bundles, inp, budget_state)
+        return _execute_inspect_with_budget(
+            allowed_bundles, inp, enc, budget_state, allow_window_id=allow_window_id
+        )
 
     def _err_return(
         err_msg: str,
         *,
         not_runnable: bool = False,
         quota_exhausted: bool = False,
+        fatal_error: bool = False,
+        aborted: bool = False,
     ) -> dict[str, Any]:
         return {
             "reply": "",
             "error": err_msg,
             "api_error": (not not_runnable),
             "quota_exhausted": quota_exhausted,
+            "fatal_error": fatal_error,
+            "aborted": aborted,
             "not_runnable": not_runnable,
             "truncated": False,
             "finish_reason": None,
@@ -1807,17 +2266,17 @@ def _call_llm_single_question(
             messages: list[dict[str, Any]] = [{"role": "user", "content": user_prompt}]
             final_text = ""
 
-            for _ in range(max_tool_turns + 1):
+            for _ in range(eff_max_tool_turns + 1):
                 body: dict[str, Any] = {
                     "model": model,
                     "max_tokens": max_output_tokens,
                     "temperature": temperature,
-                    "system": system_prompt,
+                    "system": eff_system_prompt,
                     "messages": messages,
                 }
-                if allow_inspect:
+                if allow_tools:
                     body["tools"] = [anthropic_tool]
-                resp, net_err, quota_hit = _post_with_retry(
+                resp, net_err, stop_reason = _post_with_retry(
                     client,
                     f"{base_url}/v1/messages",
                     headers=headers,
@@ -1825,8 +2284,12 @@ def _call_llm_single_question(
                     error_logger=error_logger,
                     stop_event=stop_event,
                 )
-                if quota_hit:
+                if stop_reason == "quota_exhausted":
                     return _err_return(net_err or "Quota exhausted", quota_exhausted=True)
+                if stop_reason == "fatal_error":
+                    return _err_return(net_err or "Fatal HTTP error", fatal_error=True)
+                if stop_reason == "aborted":
+                    return _err_return(net_err or "Aborted", aborted=True)
                 if net_err is not None or resp is None:
                     return _err_return(net_err or "Transport error")
                 if resp.status_code >= 400:
@@ -1851,16 +2314,14 @@ def _call_llm_single_question(
                 text_parts = [b.get("text", "") for b in blocks if b.get("type") == "text"]
                 final_text = "\n".join(text_parts).strip()
 
-                if last_finish_reason == "max_tokens" or not tool_uses or not allow_inspect:
+                if last_finish_reason == "max_tokens" or not tool_uses or not allow_tools:
                     break
 
                 messages.append({"role": "assistant", "content": blocks})
                 tool_results: list[dict[str, Any]] = []
                 for tu in tool_uses:
                     inp = tu.get("input") or {}
-                    out_str = _execute_inspect_with_budget(
-                        allowed_bundles, inp, enc, budget_state, allow_window_id=allow_window_id
-                    )
+                    out_str = _run_tool(inp)
                     tool_calls_log.append(
                         {
                             "tool": tu.get("name"),
@@ -1879,6 +2340,8 @@ def _call_llm_single_question(
                 "error": None,
                 "api_error": False,
                 "quota_exhausted": False,
+                "fatal_error": False,
+                "aborted": False,
                 "not_runnable": False,
                 "truncated": (last_finish_reason in ("max_tokens", "length")),
                 "finish_reason": last_finish_reason,
@@ -1893,12 +2356,12 @@ def _call_llm_single_question(
             "Content-Type": "application/json",
         }
         messages = [
-            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": eff_system_prompt},
             {"role": "user", "content": user_prompt},
         ]
         final_text = ""
 
-        for _ in range(max_tool_turns + 1):
+        for _ in range(eff_max_tool_turns + 1):
             body = {
                 "model": model,
                 "max_tokens": max_output_tokens,
@@ -1906,10 +2369,10 @@ def _call_llm_single_question(
             }
             if not re.match(r"^o[134](-|$)", model.strip().lower()):
                 body["temperature"] = temperature
-            if allow_inspect:
+            if allow_tools:
                 body["tools"] = [openai_tool]
                 body["tool_choice"] = "auto"
-            resp, net_err, quota_hit = _post_with_retry(
+            resp, net_err, stop_reason = _post_with_retry(
                 client,
                 f"{base_url}/chat/completions",
                 headers=headers,
@@ -1917,8 +2380,12 @@ def _call_llm_single_question(
                 error_logger=error_logger,
                 stop_event=stop_event,
             )
-            if quota_hit:
+            if stop_reason == "quota_exhausted":
                 return _err_return(net_err or "Quota exhausted", quota_exhausted=True)
+            if stop_reason == "fatal_error":
+                return _err_return(net_err or "Fatal HTTP error", fatal_error=True)
+            if stop_reason == "aborted":
+                return _err_return(net_err or "Aborted", aborted=True)
             if net_err is not None or resp is None:
                 return _err_return(net_err or "Transport error")
             if resp.status_code >= 400:
@@ -1942,7 +2409,7 @@ def _call_llm_single_question(
             msg = choice0.get("message") or {}
             final_text = (msg.get("content") or "").strip()
             tcs = msg.get("tool_calls") or []
-            if last_finish_reason == "length" or not tcs or not allow_inspect:
+            if last_finish_reason == "length" or not tcs or not allow_tools:
                 break
 
             messages.append(msg)
@@ -1952,9 +2419,7 @@ def _call_llm_single_question(
                     args = json.loads(fn.get("arguments") or "{}")
                 except json.JSONDecodeError:
                     args = {}
-                out_str = _execute_inspect_with_budget(
-                    allowed_bundles, args, enc, budget_state, allow_window_id=allow_window_id
-                )
+                out_str = _run_tool(args)
                 tool_calls_log.append(
                     {
                         "tool": fn.get("name"),
@@ -1976,6 +2441,8 @@ def _call_llm_single_question(
             "error": None,
             "api_error": False,
             "quota_exhausted": False,
+            "fatal_error": False,
+            "aborted": False,
             "not_runnable": False,
             "truncated": (last_finish_reason in ("length", "max_tokens")),
             "finish_reason": last_finish_reason,
@@ -2326,7 +2793,11 @@ def format_dry_run_report(
     for ck, clbl in cond_list:
         e = est[ck]
         tot_in += e["est_input_tokens_total"]
-        note = " (+tool round trips)" if ck in ("packet_plus_inspect", "bucketed_plus_inspect") else ""
+        note = (
+            " (+tool round trips)"
+            if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
+            else ""
+        )
         if e["est_output_tokens_total"] is not None:
             any_out = True
             tot_out += e["est_output_tokens_total"]
@@ -2350,11 +2821,18 @@ def format_dry_run_report(
     tot_out_str = f"{tot_out:,}" if any_out else "n/a"
     lines.append(f"| **TOTAL** | — | — | — | — | **{tot_in:,}** | **{tot_out_str}** |")
     lines.append("")
+    lines.append("### Conditions 9 & 10 Tool Schema (`exact_aggregate`; budget: 6 calls/question)")
+    lines.append("")
+    lines.append("```json")
+    lines.append(json.dumps(EXACT_AGG_TOOL_OPENAI, indent=2))
+    lines.append("```")
+    lines.append("")
     if results_out is not None:
         lines.append(f"Default live output path: `{results_out}`")
     lines.append(
         "Grader & contract self-test: PASSED (all locked GTs, decline `{\"answer\": null}` = wrong, "
-        "C3/C7 3-call/4k-token budget, C7 time-range-only no-window_id contract, C8 hybrid parity, stratified `--limit`)."
+        "C3/C7 3-call/4k-token budget, C7 time-range-only no-window_id contract, C8 hybrid parity, "
+        "C9/C10 exact_aggregate 9 ops + 6-call budget + argument-error classifier, stratified `--limit`)."
     )
     lines.append("No LLM API key configured (or `--dry-run` requested): no accuracy numbers reported.")
     return "\n".join(lines)
@@ -2625,6 +3103,45 @@ def compute_paired_verdict_stats(
     }
 
 
+def _compute_argument_error_stats(
+    records: list[dict[str, Any]],
+    meta_by_id: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Separate wrong answers caused by wrong exact_aggregate args (range/op/threshold) from other wrong answers."""
+    evaluated = [r for r in records if not r.get("not_runnable") and not _is_record_api_error(r)]
+    wrong_recs = [
+        r
+        for r in evaluated
+        if not (bool(r.get("correct")) and not bool(r.get("truncated")) and not bool(r.get("declined")))
+    ]
+    arg_err_count = 0
+    other_wrong_count = 0
+    reason_counts = {"range": 0, "op": 0, "threshold": 0}
+    arg_error_ids: list[str] = []
+
+    for r in wrong_recs:
+        qid = str(r.get("id", ""))
+        m = r.get("meta") if isinstance(r.get("meta"), dict) and r.get("meta") else (meta_by_id or {}).get(qid, {})
+        cls = classify_exact_aggregate_argument_error(r, meta=m)
+        if cls["is_arg_error"]:
+            arg_err_count += 1
+            arg_error_ids.append(qid)
+            for reason in cls["reasons"]:
+                if reason in reason_counts:
+                    reason_counts[reason] += 1
+        else:
+            other_wrong_count += 1
+
+    return {
+        "evaluated_total": len(evaluated),
+        "total_wrong": len(wrong_recs),
+        "argument_errors": arg_err_count,
+        "other_wrong": other_wrong_count,
+        "by_reason": reason_counts,
+        "argument_error_ids": arg_error_ids,
+    }
+
+
 def _compute_all_report_summaries(
     all_records: dict[str, list[dict[str, Any]]],
     *,
@@ -2632,6 +3149,7 @@ def _compute_all_report_summaries(
     raw_question_count: int,
     repeats_c2_to_8: int,
     include_verdict_stats: bool = True,
+    meta_by_id: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[
     list[tuple[str, str]],
     dict[str, dict[str, Any]],
@@ -2639,6 +3157,7 @@ def _compute_all_report_summaries(
     dict[str, dict[str, Any]],
     dict[str, dict[str, Any]],
     dict[str, dict[str, Any] | None],
+    dict[str, dict[str, Any]],
 ]:
     present_conditions = [(ck, clbl) for ck, clbl in CONDITIONS if ck in all_records and len(all_records[ck]) > 0]
     c_stats: dict[str, dict[str, Any]] = {}
@@ -2676,9 +3195,14 @@ def _compute_all_report_summaries(
             )
 
     tc_stats: dict[str, dict[str, Any]] = {}
-    for ck in ("packet_plus_inspect", "bucketed_plus_inspect"):
+    for ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate"):
         if ck in c_stats:
             tc_stats[ck] = _compute_tool_usage_stats(all_records[ck])
+
+    arg_err_stats: dict[str, dict[str, Any]] = {}
+    for ck in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+        if ck in c_stats:
+            arg_err_stats[ck] = _compute_argument_error_stats(all_records[ck], meta_by_id=meta_by_id)
 
     verdict_stats: dict[str, dict[str, Any] | None] = {}
     if include_verdict_stats:
@@ -2694,7 +3218,7 @@ def _compute_all_report_summaries(
             else:
                 verdict_stats[pair_key] = None
 
-    return present_conditions, c_stats, matched_ids, m_stats, tc_stats, verdict_stats
+    return present_conditions, c_stats, matched_ids, m_stats, tc_stats, verdict_stats, arg_err_stats
 
 
 def _format_benchmark_report(
@@ -2706,6 +3230,7 @@ def _format_benchmark_report(
     matched_subset_stats: dict[str, dict[str, Any]],
     table_c_stats: dict[str, dict[str, Any]],
     verdict_stats: dict[str, dict[str, Any] | None],
+    arg_err_stats: dict[str, dict[str, Any]] | None = None,
     model: str,
     provider: str,
     prompt_variant: str,
@@ -2797,13 +3322,13 @@ def _format_benchmark_report(
             lines.append(_format_table_b_row(matched_subset_stats[ck]))
     lines.append("")
 
-    # Table C: inspect_window usage & strict accuracy split for C3 and C7
+    # Table C: tool usage & strict accuracy split (C3/C7 inspect_window + C9/C10 exact_aggregate)
     if table_c_stats:
-        lines.append("### Table C: `inspect_window` Usage & Strict Accuracy Split (C3 vs C7)")
+        lines.append("### Table C: Tool Usage & Strict Accuracy Split")
         lines.append("")
-        lines.append("| Condition | Called `inspect_window` | Strict Acc WITH Call | Strict Acc WITHOUT Call |")
+        lines.append("| Condition | Called Tool | Strict Acc WITH Call | Strict Acc WITHOUT Call |")
         lines.append("| :--- | :---: | :---: | :---: |")
-        for ck in ("packet_plus_inspect", "bucketed_plus_inspect"):
+        for ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate"):
             if ck not in table_c_stats:
                 continue
             tc = table_c_stats[ck]
@@ -2812,6 +3337,26 @@ def _format_benchmark_report(
             acc_nc = f"{tc['acc_when_not_called_pct']:.1f}%" if tc["acc_when_not_called_pct"] is not None else "n/a"
             lines.append(
                 f"| **{lbl}** | {tc['called_count']}/{tc['total_evals']} ({tc['call_share_pct']:.1f}%) | {acc_c} | {acc_nc} |"
+            )
+        lines.append("")
+
+    # Argument Errors breakdown for Conditions 9 & 10 (separately from other wrong answers)
+    if arg_err_stats:
+        lines.append("### Argument Errors (Conditions 9 & 10: `exact_aggregate`)")
+        lines.append("")
+        lines.append(
+            "| Condition | Total Wrong | Argument Errors (wrong range/op/threshold) | Other Wrong | By Reason (range / op / threshold) |"
+        )
+        lines.append("| :--- | :---: | :---: | :---: | :---: |")
+        for ck in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+            if ck not in arg_err_stats:
+                continue
+            ae = arg_err_stats[ck]
+            br = ae["by_reason"]
+            lbl = CONDITION_KEY_TO_LABEL[ck]
+            lines.append(
+                f"| **{lbl}** | {ae['total_wrong']} | {ae['argument_errors']} | {ae['other_wrong']} | "
+                f"{br['range']} / {br['op']} / {br['threshold']} |"
             )
         lines.append("")
 
@@ -2962,7 +3507,7 @@ def _format_benchmark_report(
     lines.append(
         f"- *Reminder:* Strict accuracy counts truncated and declined (`{{\"answer\": null}}`) as wrong and excludes API errors. "
         f"`T4*` and `T7*` (uninformative) plus `T5†` and `T8†` (thin) are excluded from headline verdicts; "
-        f"C8 (post-hoc design) is kept in Tables A & B for reference and excluded from verdicts."
+        f"C8 (post-hoc design) and C9/C10 (tool ceiling; not compression baselines) are kept in Tables A & B for reference and excluded from verdicts."
     )
 
     lines.append("")
@@ -3031,13 +3576,24 @@ def rebuild_report_from_results_file(
         )
     )
 
-    present_conditions, cond_stats, matched_c1_ids, matched_subset_stats, table_c_stats, verdict_stats = (
+    meta_by_id: dict[str, dict[str, Any]] = {}
+    if DEFAULT_ANSWER_KEY_PATH.exists():
+        try:
+            ak = json.loads(DEFAULT_ANSWER_KEY_PATH.read_text(encoding="utf-8"))
+            for ak_q in ak.get("questions") or []:
+                if isinstance(ak_q, dict) and ak_q.get("id"):
+                    meta_by_id[str(ak_q["id"])] = ak_q.get("meta") or {}
+        except Exception:
+            pass
+
+    present_conditions, cond_stats, matched_c1_ids, matched_subset_stats, table_c_stats, verdict_stats, arg_err_stats = (
         _compute_all_report_summaries(
             all_records,
             question_count=q_count,
             raw_question_count=raw_q_count,
             repeats_c2_to_8=repeats_c2_to_8,
             include_verdict_stats=True,
+            meta_by_id=meta_by_id,
         )
     )
     scope_label = f"{len(questions)}-Q evaluated set"
@@ -3049,6 +3605,7 @@ def rebuild_report_from_results_file(
         matched_subset_stats=matched_subset_stats,
         table_c_stats=table_c_stats,
         verdict_stats=verdict_stats,
+        arg_err_stats=arg_err_stats,
         model=str(data.get("model") or "unknown"),
         provider=str(data.get("provider") or "unknown"),
         prompt_variant=str(data.get("prompt_variant") or "strict_decline"),
@@ -3091,6 +3648,7 @@ def run_live_benchmark(
     raw_subset_active = len(raw_questions) < len(questions)
     majority_baseline = compute_majority_guess_by_template(questions)
     q_order = {q["id"]: idx for idx, q in enumerate(questions)}
+    meta_by_id = {q["id"]: (q.get("meta") or {}) for q in questions}
 
     # Seed from existing results when --resume is passed (preserves other conditions & skips completed records)
     all_records: dict[str, list[dict[str, Any]]] = {}
@@ -3117,15 +3675,18 @@ def run_live_benchmark(
         dict[str, dict[str, Any]],
         dict[str, dict[str, Any]],
         dict[str, dict[str, Any] | None],
+        dict[str, dict[str, Any]],
     ]:
-        present_conds, c_stats, matched_ids, m_stats, tc_stats, v_stats = _compute_all_report_summaries(
+        present_conds, c_stats, matched_ids, m_stats, tc_stats, v_stats, arg_err_stats = _compute_all_report_summaries(
             all_records,
             question_count=len(questions),
             raw_question_count=len(raw_questions),
             repeats_c2_to_8=repeats_c2_to_8,
             include_verdict_stats=include_verdict_stats,
+            meta_by_id=meta_by_id,
         )
         payload = {
+            "task": "lookup",
             "status": status,
             "provider": provider,
             "model": model,
@@ -3143,6 +3704,7 @@ def run_live_benchmark(
             "headline_templates": list(HEADLINE_TEMPLATES),
             "strict_accuracy_rule": "truncated and declined both count as wrong; API errors excluded",
             "verdict_stats": v_stats,
+            "argument_error_breakdown": arg_err_stats,
             "majority_guess_baseline": majority_baseline,
             "summary": c_stats,
             "matched_subset_summary": m_stats,
@@ -3150,15 +3712,15 @@ def run_live_benchmark(
             "records": all_records,
         }
         _atomic_write_json(results_out, payload)
-        return present_conds, c_stats, matched_ids, m_stats, tc_stats, v_stats
+        return present_conds, c_stats, matched_ids, m_stats, tc_stats, v_stats, arg_err_stats
 
     error_logger = _FirstErrorLogger()
-    quota_event = threading.Event()
+    stop_event = threading.Event()
     quota_exhausted = False
+    fatal_error_msg: str | None = None
 
     for cond_key, cond_label in cond_run_list:
-        if quota_exhausted or quota_event.is_set():
-            quota_exhausted = True
+        if quota_exhausted or fatal_error_msg is not None or stop_event.is_set():
             break
 
         reps = 1 if cond_key == "raw_csv" else repeats_c2_to_8
@@ -3166,6 +3728,8 @@ def run_live_benchmark(
             tool_mode: str | None = "full"
         elif cond_key == "bucketed_plus_inspect":
             tool_mode = "time_range"
+        elif cond_key in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+            tool_mode = "exact_aggregate"
         else:
             tool_mode = None
         cond_questions = raw_questions if cond_key == "raw_csv" else questions
@@ -3181,16 +3745,16 @@ def run_live_benchmark(
             all_records[cond_key] = []
 
         def _eval_one(rep: int, q: dict[str, Any], prompt: str, est_p_tok: int) -> dict[str, Any]:
-            if quota_event.is_set():
+            if stop_event.is_set():
                 return {
                     "repeat": rep,
                     "id": q["id"],
                     "template": q["template"],
                     "streams": q["streams"],
-                    "quota_exhausted": True,
+                    "aborted": True,
                     "api_error": True,
                     "not_runnable": False,
-                    "error": "Aborted after quota exhaustion",
+                    "error": "Aborted after fatal/quota stop",
                 }
             if cond_key == "raw_csv" and (est_p_tok + 512 > context_limit):
                 return {
@@ -3198,6 +3762,7 @@ def run_live_benchmark(
                     "id": q["id"],
                     "template": q["template"],
                     "streams": q["streams"],
+                    "meta": q.get("meta") or {},
                     "prompt": prompt,
                     "reply": "",
                     "ground_truth": q["ground_truth"],
@@ -3208,6 +3773,7 @@ def run_live_benchmark(
                     "not_runnable": True,
                     "api_error": False,
                     "quota_exhausted": False,
+                    "fatal_error": False,
                     "finish_reason": None,
                     "error": f"Prompt ({est_p_tok} tok) exceeds context limit ({context_limit})",
                     "prompt_tokens": 0,
@@ -3229,16 +3795,18 @@ def run_live_benchmark(
                 system_prompt=system_prompt,
                 max_output_tokens=max_output_tokens,
                 error_logger=error_logger,
-                stop_event=quota_event,
+                stop_event=stop_event,
             )
 
-            if call.get("quota_exhausted"):
+            if call.get("quota_exhausted") or call.get("fatal_error") or call.get("aborted"):
                 return {
                     "repeat": rep,
                     "id": q["id"],
                     "template": q["template"],
                     "streams": q["streams"],
-                    "quota_exhausted": True,
+                    "quota_exhausted": bool(call.get("quota_exhausted")),
+                    "fatal_error": bool(call.get("fatal_error")),
+                    "aborted": bool(call.get("aborted")),
                     "api_error": True,
                     "not_runnable": False,
                     "error": call["error"],
@@ -3250,6 +3818,7 @@ def run_live_benchmark(
                     "id": q["id"],
                     "template": q["template"],
                     "streams": q["streams"],
+                    "meta": q.get("meta") or {},
                     "prompt": prompt,
                     "reply": "",
                     "ground_truth": q["ground_truth"],
@@ -3260,6 +3829,7 @@ def run_live_benchmark(
                     "not_runnable": True,
                     "api_error": False,
                     "quota_exhausted": False,
+                    "fatal_error": False,
                     "finish_reason": None,
                     "error": call["error"],
                     "prompt_tokens": 0,
@@ -3279,6 +3849,7 @@ def run_live_benchmark(
                 "id": q["id"],
                 "template": q["template"],
                 "streams": q["streams"],
+                "meta": q.get("meta") or {},
                 "prompt": prompt,
                 "reply": call["reply"],
                 "ground_truth": q["ground_truth"],
@@ -3289,6 +3860,7 @@ def run_live_benchmark(
                 "not_runnable": False,
                 "api_error": is_api_err,
                 "quota_exhausted": False,
+                "fatal_error": False,
                 "finish_reason": call.get("finish_reason"),
                 "error": call["error"],
                 "prompt_tokens": int(call["prompt_tokens"]),
@@ -3300,8 +3872,7 @@ def run_live_benchmark(
         log_step = 1 if n_q <= 20 else 10
 
         for rep in range(1, reps + 1):
-            if quota_exhausted or quota_event.is_set():
-                quota_exhausted = True
+            if quota_exhausted or fatal_error_msg is not None or stop_event.is_set():
                 break
 
             t_rep0 = time.monotonic()
@@ -3353,9 +3924,18 @@ def run_live_benchmark(
                     rec = fut.result()
                     if rec.get("quota_exhausted"):
                         quota_exhausted = True
-                        quota_event.set()
+                        stop_event.set()
                         for other_f in future_to_idx:
                             other_f.cancel()
+                        continue
+                    if rec.get("fatal_error"):
+                        if fatal_error_msg is None:
+                            fatal_error_msg = str(rec.get("error") or "Fatal HTTP error")
+                        stop_event.set()
+                        for other_f in future_to_idx:
+                            other_f.cancel()
+                        continue
+                    if rec.get("aborted"):
                         continue
 
                     # Checkpoint completed/error record immediately on the main thread
@@ -3394,14 +3974,18 @@ def run_live_benchmark(
                             flush=True,
                         )
 
-            if quota_exhausted:
+            if quota_exhausted or fatal_error_msg is not None:
                 break
 
     if quota_exhausted:
         _save_checkpoint("quota_exhausted", include_verdict_stats=False)
         return f"Saved completed progress to `{results_out}`.\n{QUOTA_EXHAUSTED_MSG}"
 
-    present_conditions, cond_stats, matched_c1_ids, matched_subset_stats, table_c_stats, verdict_stats = (
+    if fatal_error_msg is not None:
+        _save_checkpoint("fatal_error", include_verdict_stats=False)
+        return f"FATAL API ERROR ({fatal_error_msg}). Stopped immediately; saved completed progress to `{results_out}`."
+
+    present_conditions, cond_stats, matched_c1_ids, matched_subset_stats, table_c_stats, verdict_stats, arg_err_stats = (
         _save_checkpoint("completed", include_verdict_stats=True)
     )
     return _format_benchmark_report(
@@ -3412,6 +3996,7 @@ def run_live_benchmark(
         matched_subset_stats=matched_subset_stats,
         table_c_stats=table_c_stats,
         verdict_stats=verdict_stats,
+        arg_err_stats=arg_err_stats,
         model=model,
         provider=provider,
         prompt_variant=prompt_variant,
@@ -3425,20 +4010,941 @@ def run_live_benchmark(
     )
 
 
+# ---------------------------------------------------------------------------
+# 8. Discovery Task (--task discovery; separate from the 239 lookup questions)
+# ---------------------------------------------------------------------------
+
+DISCOVERY_VERDICT_PAIRS: tuple[tuple[str, str, str], ...] = (
+    ("c2_vs_c5", "compact_packet", "bucketed_aggregates"),
+    ("c3_vs_c7", "packet_plus_inspect", "bucketed_plus_inspect"),
+)
+
+
+def build_discovery_questions(bundles: dict[str, StreamBundle]) -> list[dict[str, Any]]:
+    """Build 1 discovery question per real holdout stream (sorted), separate from qa_answer_key.json."""
+    questions: list[dict[str, Any]] = []
+    for idx, rel in enumerate(sorted(bundles.keys()), start=1):
+        st = bundles[rel].stream
+        windows_iso = [
+            {"t_start": w0.strftime(TS_FMT), "t_end": w1.strftime(TS_FMT)}
+            for (w0, w1) in st.windows
+        ]
+        questions.append(
+            {
+                "id": f"D{idx:03d}",
+                "stream": rel,
+                "streams": [rel],
+                "question": (
+                    f"In telemetry stream '{rel}', list up to 5 time ranges in this stream that are most unusual. "
+                    f"Return JSON {{\"regions\":[{{\"t_start\":\"YYYY-MM-DD HH:MM:SS\",\"t_end\":\"YYYY-MM-DD HH:MM:SS\"}}, ...]}}."
+                ),
+                "labelled_windows": windows_iso,
+            }
+        )
+    return questions
+
+
+def extract_discovery_regions(raw_reply: str) -> tuple[list[dict[str, str]], bool]:
+    """Extract `regions` list from JSON reply. Returns (regions_list, found_json)."""
+    s = (raw_reply or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*", "", s)
+        s = re.sub(r"\s*```$", "", s).strip()
+
+    def _from_obj(obj: Any) -> list[dict[str, str]] | None:
+        if isinstance(obj, dict) and isinstance(obj.get("regions"), list):
+            out: list[dict[str, str]] = []
+            for item in obj["regions"]:
+                if isinstance(item, dict):
+                    t0 = item.get("t_start") or item.get("start") or ""
+                    t1 = item.get("t_end") or item.get("end") or ""
+                    out.append({"t_start": str(t0), "t_end": str(t1)})
+                else:
+                    out.append({"t_start": "", "t_end": ""})
+            return out
+        return None
+
+    try:
+        parsed = json.loads(s)
+        res = _from_obj(parsed)
+        if res is not None:
+            return res, True
+    except json.JSONDecodeError:
+        pass
+
+    # Fallback: locate outermost JSON object containing "regions"
+    for m in re.finditer(r"\{", s):
+        start = m.start()
+        depth = 0
+        for pos in range(start, len(s)):
+            ch = s[pos]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    cand = s[start : pos + 1]
+                    if '"regions"' in cand:
+                        try:
+                            parsed = json.loads(cand)
+                            res = _from_obj(parsed)
+                            if res is not None:
+                                return res, True
+                        except json.JSONDecodeError:
+                            pass
+                    break
+    return [], False
+
+
+def score_discovery_regions(
+    predicted_regions: list[dict[str, Any]],
+    labelled_windows: list[dict[str, str]] | list[tuple[datetime, datetime]],
+    *,
+    max_regions: int = 5,
+) -> dict[str, Any]:
+    """Fixed discovery scoring:
+    - Regions beyond `max_regions` (5) are ignored.
+    - A region is a hit iff its midpoint falls inside a NAB labelled window [w0, w1].
+    - At most one hit per labelled window.
+    """
+    win_dts: list[tuple[datetime, datetime]] = []
+    for w in labelled_windows:
+        if isinstance(w, dict):
+            w0 = _parse_flexible_ts(str(w["t_start"]), is_end=False)
+            w1 = _parse_flexible_ts(str(w["t_end"]), is_end=True)
+        else:
+            w0, w1 = w[0], w[1]
+        if w0 > w1:
+            w0, w1 = w1, w0
+        win_dts.append((w0, w1))
+
+    capped = list(predicted_regions)[:max_regions]
+    matched_win_idxs: set[int] = set()
+    region_hits: list[bool] = []
+
+    for reg in capped:
+        t0_s = str((reg or {}).get("t_start") or "").strip()
+        t1_s = str((reg or {}).get("t_end") or "").strip()
+        if not t0_s or not t1_s:
+            region_hits.append(False)
+            continue
+        try:
+            dt0 = _parse_flexible_ts(t0_s, is_end=False)
+            dt1 = _parse_flexible_ts(t1_s, is_end=True)
+        except ValueError:
+            region_hits.append(False)
+            continue
+        if dt0 > dt1:
+            dt0, dt1 = dt1, dt0
+        mid = dt0 + (dt1 - dt0) / 2
+        hit_here = False
+        for wi, (w0, w1) in enumerate(win_dts):
+            if wi in matched_win_idxs:
+                continue
+            if w0 <= mid <= w1:
+                matched_win_idxs.add(wi)
+                hit_here = True
+                break
+        region_hits.append(hit_here)
+
+    hits = len(matched_win_idxs)
+    n_pred = len(capped)
+    n_win = len(win_dts)
+    prec = (hits / n_pred) if n_pred > 0 else 0.0
+    rec = (hits / n_win) if n_win > 0 else 0.0
+    f1 = (2.0 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+    return {
+        "hits": hits,
+        "n_pred": n_pred,
+        "n_windows": n_win,
+        "precision": round(prec, 6),
+        "recall": round(rec, 6),
+        "f1": round(f1, 6),
+        "region_hits": region_hits,
+    }
+
+
+def compute_wg_discovery_baseline(
+    discovery_questions: list[dict[str, Any]],
+    bundles: dict[str, StreamBundle],
+) -> dict[str, Any]:
+    """Score the Windowed Gaussian detector's own top-5 windows by |z| (no LLM)."""
+    tot_hits = 0
+    tot_pred = 0
+    tot_win = 0
+    per_stream: dict[str, dict[str, Any]] = {}
+    for q in discovery_questions:
+        rel = q["stream"]
+        b = bundles[rel]
+        top5 = sorted(b.windows_by_id.values(), key=lambda w: w["abs_z"], reverse=True)[:5]
+        regs = [{"t_start": w["t0"], "t_end": w["t1"]} for w in top5]
+        sc = score_discovery_regions(regs, q["labelled_windows"], max_regions=5)
+        tot_hits += sc["hits"]
+        tot_pred += sc["n_pred"]
+        tot_win += sc["n_windows"]
+        per_stream[rel] = sc
+    p = (tot_hits / tot_pred) if tot_pred > 0 else 0.0
+    r = (tot_hits / tot_win) if tot_win > 0 else 0.0
+    f1 = (2.0 * p * r / (p + r)) if (p + r) > 0 else 0.0
+    return {
+        "label": "0. Windowed Gaussian top-5 by |z| (no-LLM baseline)",
+        "streams": len(discovery_questions),
+        "hits": tot_hits,
+        "predicted": tot_pred,
+        "labelled_windows": tot_win,
+        "precision_at_5_pct": round(100.0 * p, 2),
+        "recall_at_5_pct": round(100.0 * r, 2),
+        "f1_pct": round(100.0 * f1, 2),
+        "per_stream": per_stream,
+    }
+
+
+def _summarize_discovery_records(
+    records: list[dict[str, Any]],
+    *,
+    label: str,
+    reps: int,
+    target_per_repeat: int,
+) -> dict[str, Any]:
+    """Aggregate precision@5, recall@5, F1, truncation, and tokens across repeats (API errors excluded)."""
+    rep_p: list[float] = []
+    rep_r: list[float] = []
+    rep_f1: list[float] = []
+    total_in = 0
+    total_out = 0
+    total_eval = 0
+    total_trunc = 0
+    total_api_err = 0
+    total_hits = 0
+    total_pred = 0
+    total_win = 0
+
+    for rep in range(1, reps + 1):
+        rep_recs = [r for r in records if int(r.get("repeat", 0)) == rep]
+        hits_r = 0
+        pred_r = 0
+        win_r = 0
+        eval_r = 0
+        for rec in rep_recs:
+            if rec.get("not_runnable"):
+                continue
+            if _is_record_api_error(rec):
+                total_api_err += 1
+                continue
+            eval_r += 1
+            total_eval += 1
+            total_in += int(rec.get("prompt_tokens", 0))
+            total_out += int(rec.get("completion_tokens", 0))
+            win_n = int(rec.get("n_windows", 0))
+            win_r += win_n
+            total_win += win_n
+            if rec.get("truncated"):
+                total_trunc += 1
+                continue  # Strict: truncated yields 0 hits, 0 predicted (stays in recall denominator)
+            h = int(rec.get("hits", 0))
+            p = int(rec.get("n_pred", 0))
+            hits_r += h
+            pred_r += p
+            total_hits += h
+            total_pred += p
+        if eval_r > 0:
+            prec = (hits_r / pred_r) if pred_r > 0 else 0.0
+            rec_v = (hits_r / win_r) if win_r > 0 else 0.0
+            f1_v = (2.0 * prec * rec_v / (prec + rec_v)) if (prec + rec_v) > 0 else 0.0
+            rep_p.append(100.0 * prec)
+            rep_r.append(100.0 * rec_v)
+            rep_f1.append(100.0 * f1_v)
+
+    pm, ps = _mean_std(rep_p)
+    rm, rs = _mean_std(rep_r)
+    fm, fs = _mean_std(rep_f1)
+    mean_in = (total_in / total_eval) if total_eval > 0 else 0.0
+    mean_out = (total_out / total_eval) if total_eval > 0 else 0.0
+    trunc_pct = (100.0 * total_trunc / total_eval) if total_eval > 0 else 0.0
+
+    return {
+        "label": label,
+        "repeats": reps,
+        "target_per_repeat": target_per_repeat,
+        "runnable_per_repeat": total_eval // reps if reps else 0,
+        "evaluated_total": total_eval,
+        "api_errors_total": total_api_err,
+        "truncated_total": total_trunc,
+        "truncated_pct": round(trunc_pct, 2),
+        "hits_total": total_hits,
+        "predicted_total": total_pred,
+        "windows_total": total_win,
+        "precision_mean_pct": round(pm, 2),
+        "precision_std_pct": round(ps, 2),
+        "recall_mean_pct": round(rm, 2),
+        "recall_std_pct": round(rs, 2),
+        "f1_mean_pct": round(fm, 2),
+        "f1_std_pct": round(fs, 2),
+        "mean_input_tokens_per_q": round(mean_in, 1),
+        "mean_output_tokens_per_q": round(mean_out, 1),
+        "mean_total_tokens_per_q": round(mean_in + mean_out, 1),
+    }
+
+
+def compute_discovery_f1_bootstrap(
+    records_a: list[dict[str, Any]],
+    records_b: list[dict[str, Any]],
+    *,
+    n_resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    """Per-stream paired bootstrap 95% CI on micro-F1 difference (pp), 10,000 resamples, seed 0."""
+
+    def _by_stream(recs: list[dict[str, Any]]) -> dict[str, tuple[float, float, float]]:
+        grouped: dict[str, list[tuple[float, float, float]]] = defaultdict(list)
+        for r in recs:
+            if r.get("not_runnable") or _is_record_api_error(r):
+                continue
+            sid = str(r.get("id") or r.get("stream") or "")
+            w = float(r.get("n_windows", 0))
+            if r.get("truncated"):
+                grouped[sid].append((0.0, 0.0, w))
+            else:
+                grouped[sid].append((float(r.get("hits", 0)), float(r.get("n_pred", 0)), w))
+        return {
+            sid: (
+                statistics.mean(x[0] for x in vals),
+                statistics.mean(x[1] for x in vals),
+                statistics.mean(x[2] for x in vals),
+            )
+            for sid, vals in grouped.items()
+        }
+
+    sa = _by_stream(records_a)
+    sb = _by_stream(records_b)
+    paired_ids = sorted(set(sa.keys()) & set(sb.keys()))
+    n_paired = len(paired_ids)
+    if n_paired == 0:
+        return {
+            "n_paired": 0,
+            "f1_diff_pp": 0.0,
+            "ci_low_pp": 0.0,
+            "ci_high_pp": 0.0,
+            "includes_zero": True,
+            "n_resamples": n_resamples,
+            "seed": seed,
+        }
+
+    ha = np.array([sa[k][0] for k in paired_ids], dtype=np.float64)
+    pa = np.array([sa[k][1] for k in paired_ids], dtype=np.float64)
+    wa = np.array([sa[k][2] for k in paired_ids], dtype=np.float64)
+    hb = np.array([sb[k][0] for k in paired_ids], dtype=np.float64)
+    pb = np.array([sb[k][1] for k in paired_ids], dtype=np.float64)
+    wb = np.array([sb[k][2] for k in paired_ids], dtype=np.float64)
+
+    def _f1_vec(h_sum: np.ndarray, p_sum: np.ndarray, w_sum: np.ndarray) -> np.ndarray:
+        prec = np.where(p_sum > 0, h_sum / np.where(p_sum > 0, p_sum, 1.0), 0.0)
+        rec = np.where(w_sum > 0, h_sum / np.where(w_sum > 0, w_sum, 1.0), 0.0)
+        denom = prec + rec
+        return np.where(denom > 0, 2.0 * prec * rec / np.where(denom > 0, denom, 1.0), 0.0) * 100.0
+
+    obs_f1_a = float(_f1_vec(np.array([ha.sum()]), np.array([pa.sum()]), np.array([wa.sum()]))[0])
+    obs_f1_b = float(_f1_vec(np.array([hb.sum()]), np.array([pb.sum()]), np.array([wb.sum()]))[0])
+    obs_diff = obs_f1_a - obs_f1_b
+
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_paired, size=(n_resamples, n_paired))
+    boot_f1_a = _f1_vec(ha[idx].sum(axis=1), pa[idx].sum(axis=1), wa[idx].sum(axis=1))
+    boot_f1_b = _f1_vec(hb[idx].sum(axis=1), pb[idx].sum(axis=1), wb[idx].sum(axis=1))
+    boot_diffs = boot_f1_a - boot_f1_b
+
+    ci_low = float(np.percentile(boot_diffs, 2.5))
+    ci_high = float(np.percentile(boot_diffs, 97.5))
+    return {
+        "n_paired": n_paired,
+        "f1_diff_pp": round(obs_diff, 2),
+        "ci_low_pp": round(ci_low, 2),
+        "ci_high_pp": round(ci_high, 2),
+        "includes_zero": bool(ci_low <= 0.0 <= ci_high),
+        "n_resamples": n_resamples,
+        "seed": seed,
+    }
+
+
+def run_discovery_self_test() -> str:
+    """Self-test fixed discovery scoring rules (midpoint in window = 1 hit; 2 regions in 1 window = 1 hit; >5 ignored)."""
+    win1 = [{"t_start": "2015-01-05 00:00:00", "t_end": "2015-01-06 00:00:00"}]
+    win2 = [
+        {"t_start": "2015-01-05 00:00:00", "t_end": "2015-01-06 00:00:00"},
+        {"t_start": "2015-01-10 00:00:00", "t_end": "2015-01-11 00:00:00"},
+    ]
+    # 1) Region midpoint inside window -> 1 hit
+    s1 = score_discovery_regions(
+        [{"t_start": "2015-01-05 06:00:00", "t_end": "2015-01-05 18:00:00"}], win1
+    )
+    assert s1["hits"] == 1 and s1["n_pred"] == 1 and s1["f1"] == 1.0, s1
+
+    # 2) Two regions inside ONE window -> 1 hit (at most one hit per window)
+    s2 = score_discovery_regions(
+        [
+            {"t_start": "2015-01-05 02:00:00", "t_end": "2015-01-05 06:00:00"},
+            {"t_start": "2015-01-05 14:00:00", "t_end": "2015-01-05 18:00:00"},
+        ],
+        win1,
+    )
+    assert s2["hits"] == 1 and s2["n_pred"] == 2 and s2["precision"] == 0.5 and s2["recall"] == 1.0, s2
+
+    # 3) Regions beyond 5 ignored
+    six_regs = [
+        {"t_start": f"2015-01-0{d} 00:00:00", "t_end": f"2015-01-0{d} 06:00:00"}
+        for d in range(1, 5)
+    ] + [
+        {"t_start": "2015-01-05 06:00:00", "t_end": "2015-01-05 12:00:00"},  # 5th -> hits win1
+        {"t_start": "2015-01-10 06:00:00", "t_end": "2015-01-10 12:00:00"},  # 6th -> MUST be ignored
+    ]
+    s3 = score_discovery_regions(six_regs, win2)
+    assert s3["n_pred"] == 5 and s3["hits"] == 1, s3
+
+    # 4) Region outside window -> 0 hits
+    s4 = score_discovery_regions(
+        [{"t_start": "2015-01-01 00:00:00", "t_end": "2015-01-02 00:00:00"}], win1
+    )
+    assert s4["hits"] == 0 and s4["f1"] == 0.0, s4
+
+    # 5) JSON extraction sanity check
+    regs_ex, found = extract_discovery_regions(
+        '```json\n{"regions": [{"t_start": "2015-01-05 06:00:00", "t_end": "2015-01-05 12:00:00"}]}\n```'
+    )
+    assert found and len(regs_ex) == 1
+
+    # 6) Paired F1 bootstrap sanity check
+    rec_a = [{"id": f"D{i:03d}", "hits": 1, "n_pred": 1, "n_windows": 1, "truncated": False} for i in range(10)]
+    rec_b = [{"id": f"D{i:03d}", "hits": 0, "n_pred": 1, "n_windows": 1, "truncated": False} for i in range(10)]
+    bt_same = compute_discovery_f1_bootstrap(rec_a, rec_a)
+    bt_diff = compute_discovery_f1_bootstrap(rec_a, rec_b)
+    assert bt_same["includes_zero"] is True and bt_diff["includes_zero"] is False
+    return (
+        "PASSED (region inside window => 1 hit; two regions in one window => 1 hit [P@5=0.5, R@5=1.0]; "
+        "regions beyond 5 ignored [6th window hit excluded]; outside window => 0 hits; paired F1 bootstrap verified)"
+    )
+
+
+def format_discovery_dry_run_report(
+    discovery_questions: list[dict[str, Any]],
+    bundles: dict[str, StreamBundle],
+    enc: tiktoken.Encoding,
+    *,
+    selected_conditions: list[tuple[str, str]],
+    repeats_c2_to_10: int,
+    context_limit: int,
+    results_out: Path,
+    existing_records: dict[str, list[dict[str, Any]]] | None = None,
+    output_token_means: dict[str, float] | None = None,
+    output_means_source: Path | None = None,
+    scoring_selftest_msg: str = "",
+) -> str:
+    wg_base = compute_wg_discovery_baseline(discovery_questions, bundles)
+    tot_wins = sum(len(q["labelled_windows"]) for q in discovery_questions)
+    lines: list[str] = [
+        f"### Discovery Task Dry-Run Summary ({len(discovery_questions)} real holdout streams, {tot_wins} NAB labelled windows)",
+        "",
+        "### Discovery Scoreboard Preview (Fixed Scoring: midpoint in window, max 1 hit/window, top-5 cap)",
+        "",
+        "| Condition | Precision@5 | Recall@5 | F1 | Truncated | Mean Input Tok / Q | Mean Output Tok / Q |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
+        (
+            f"| **{wg_base['label']}** | {wg_base['precision_at_5_pct']:.1f}% ({wg_base['hits']}/{wg_base['predicted']}) | "
+            f"{wg_base['recall_at_5_pct']:.1f}% ({wg_base['hits']}/{wg_base['labelled_windows']}) | "
+            f"{wg_base['f1_pct']:.1f}% | 0 (0.0%) | 0.0 | 0.0 |"
+        ),
+    ]
+    for _, clbl in selected_conditions:
+        lines.append(f"| **{clbl}** | *(dry-run)* | *(dry-run)* | *(dry-run)* | — | — | — |")
+    lines.append("")
+
+    est = estimate_input_tokens_per_condition(
+        discovery_questions,
+        bundles,
+        enc,
+        repeats_c2_to_6=repeats_c2_to_10,
+        context_limit=context_limit,
+        system_prompt=DISCOVERY_SYSTEM_PROMPT,
+        selected_conditions=selected_conditions,
+        existing_records=existing_records,
+        output_token_means=output_token_means,
+    )
+    out_src_note = (
+        f"; output means from `{output_means_source.name}`"
+        if output_means_source is not None
+        else "; no prior results file for output estimate"
+    )
+    lines.append(
+        f"### Estimated Discovery Live Run Tokens ({len(discovery_questions)} streams; repeats={repeats_c2_to_10}{out_src_note})"
+    )
+    lines.append("")
+    lines.append("| Condition | Repeats | Remaining Calls | Est. Input Tokens | Est. Output Tokens |")
+    lines.append("| :--- | :---: | :---: | :---: | :---: |")
+    tot_in = 0
+    tot_out = 0
+    any_out = False
+    for ck, clbl in selected_conditions:
+        e = est[ck]
+        tot_in += e["est_input_tokens_total"]
+        note = (
+            " (+tool round trips)"
+            if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
+            else ""
+        )
+        if e["est_output_tokens_total"] is not None:
+            any_out = True
+            tot_out += e["est_output_tokens_total"]
+            out_str = f"{e['est_output_tokens_total']:,} ({e['mean_output_tokens_per_q']:,.1f}/Q)"
+        else:
+            out_str = "n/a"
+        rem_str = (
+            f"{e['remaining_calls']} (skip {e['skipped_resume_calls']})"
+            if e["skipped_resume_calls"] > 0
+            else f"{e['remaining_calls']}"
+        )
+        lines.append(
+            f"| {clbl} | {e['repeats']} | {rem_str} | {e['est_input_tokens_total']:,}{note} | {out_str} |"
+        )
+    lines.append(f"| **TOTAL** | — | — | **{tot_in:,}** | **{(f'{tot_out:,}' if any_out else 'n/a')}** |")
+    lines.append("")
+    lines.append("### Conditions 9 & 10 Tool Schema (`exact_aggregate`; budget: 6 calls/question)")
+    lines.append("")
+    lines.append("```json")
+    lines.append(json.dumps(EXACT_AGG_TOOL_OPENAI, indent=2))
+    lines.append("```")
+    lines.append("")
+    lines.append(f"Discovery questions count: {len(discovery_questions)} (1 per real holdout stream; {tot_wins} labelled windows)")
+    lines.append(f"Discovery scoring self-test: {scoring_selftest_msg}")
+    lines.append(f"Default discovery output path: `{results_out}`")
+    lines.append("No LLM API key configured (or `--dry-run` requested): no LLM discovery scores reported.")
+    return "\n".join(lines)
+
+
+def _format_discovery_report(
+    *,
+    wg_baseline: dict[str, Any] | None,
+    present_conditions: list[tuple[str, str]],
+    cond_stats: dict[str, dict[str, Any]],
+    verdict_stats: dict[str, dict[str, Any] | None],
+    model: str,
+    provider: str,
+    stream_count: int,
+    repeats: int,
+    temperature: float,
+    max_output_tokens: int,
+    results_out: Path,
+    report_only: bool = False,
+) -> str:
+    mode_tag = " [rebuilt via --report-only]" if report_only else ""
+    cond_ids_str = ",".join(
+        str(idx) for idx, (ck, _) in enumerate(CONDITIONS, start=1) if ck in cond_stats
+    )
+    lines: list[str] = [
+        f"## Discovery Benchmark Report{mode_tag} — `{model}` ({provider}, conditions={cond_ids_str}, "
+        f"{stream_count} streams, repeats={repeats}, temp={temperature}, max_out={max_output_tokens})",
+        "",
+        "### Discovery Scoreboard (Midpoint in NAB Labelled Window, Max 1 Hit/Window, Top-5 Cap; API Errors Excluded)",
+        "",
+        "| Condition | Runnable | Truncated | Precision@5 | Recall@5 | F1 | Mean Input Tok / Q | Mean Output Tok / Q |",
+        "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    if wg_baseline is not None:
+        lines.append(
+            f"| **{wg_baseline['label']}** | {wg_baseline['streams']}/{wg_baseline['streams']} | 0 (0.0%) | "
+            f"{wg_baseline['precision_at_5_pct']:.1f}% | {wg_baseline['recall_at_5_pct']:.1f}% | "
+            f"{wg_baseline['f1_pct']:.1f}% | 0.0 | 0.0 |"
+        )
+    for ck, _ in present_conditions:
+        s = cond_stats[ck]
+        if s["repeats"] == 1:
+            p_s = f"{s['precision_mean_pct']:.1f}%"
+            r_s = f"{s['recall_mean_pct']:.1f}%"
+            f_s = f"{s['f1_mean_pct']:.1f}%"
+        else:
+            p_s = f"{s['precision_mean_pct']:.1f}±{s['precision_std_pct']:.1f}%"
+            r_s = f"{s['recall_mean_pct']:.1f}±{s['recall_std_pct']:.1f}%"
+            f_s = f"{s['f1_mean_pct']:.1f}±{s['f1_std_pct']:.1f}%"
+        err_note = f" ({s['api_errors_total']} api err excl.)" if s.get("api_errors_total", 0) > 0 else ""
+        lines.append(
+            f"| **{s['label']}** | {s['runnable_per_repeat']}/{s['target_per_repeat']}{err_note} | "
+            f"{s['truncated_total']} ({s['truncated_pct']:.1f}%) | {p_s} | {r_s} | {f_s} | "
+            f"{s['mean_input_tokens_per_q']:,.1f} | {s['mean_output_tokens_per_q']:,.1f} |"
+        )
+    lines.append("")
+
+    any_high_trunc = [
+        f"{cond_stats[ck]['label']}: {cond_stats[ck]['truncated_pct']:.1f}%"
+        for ck, _ in present_conditions
+        if cond_stats[ck]["truncated_pct"] > TRUNCATION_WARN_PCT
+    ]
+    if any_high_trunc:
+        lines.append(
+            f"> **TRUNCATION CAVEAT:** Conditions exceeding {TRUNCATION_WARN_PCT:.0f}% truncation: {', '.join(any_high_trunc)}. "
+            f"Verdicts are still reported with truncation rates shown beside each comparison."
+        )
+        lines.append("")
+
+    lines.append("### Discovery Verdicts (Paired Bootstrap 95% CI on F1 Difference; 10,000 Resamples, Seed 0)")
+    pair_specs = (
+        ("c2_vs_c5", "Without tool (C2 vs C5)", "compact_packet", "C2", "bucketed_aggregates", "C5"),
+        ("c3_vs_c7", "With tool (C3 vs C7)", "packet_plus_inspect", "C3", "bucketed_plus_inspect", "C7"),
+    )
+    for pair_key, title, ck_a, sa, ck_b, sb in pair_specs:
+        missing = [CONDITION_KEY_TO_LABEL[ck] for ck in (ck_a, ck_b) if ck not in cond_stats]
+        if missing:
+            lines.append(f"- **{title}:** SKIPPED (not run: {', '.join(missing)})")
+            continue
+        fa = cond_stats[ck_a]["f1_mean_pct"]
+        fb = cond_stats[ck_b]["f1_mean_pct"]
+        ta = cond_stats[ck_a]["truncated_pct"]
+        tb = cond_stats[ck_b]["truncated_pct"]
+        cav_lbl = "caveat: >10% truncation" if (ta > TRUNCATION_WARN_PCT or tb > TRUNCATION_WARN_PCT) else "truncation"
+        trunc_str = f"{cav_lbl}: {sa}={ta:.1f}%, {sb}={tb:.1f}%"
+        st = verdict_stats.get(pair_key)
+        if not st or st["n_paired"] == 0:
+            lines.append(f"- **{title}:** no paired streams ({sa}={fa:.1f}% vs {sb}={fb:.1f}%; {trunc_str}).")
+            continue
+        diff = st["f1_diff_pp"]
+        ci_str = f"95% paired bootstrap CI [{st['ci_low_pp']:+.1f}, {st['ci_high_pp']:+.1f}] pp (n={st['n_paired']}, {st['n_resamples']:,} resamples, seed={st['seed']})"
+        if st["includes_zero"]:
+            lines.append(
+                f"- **{title}:** **no significant difference** in F1 between {sa} ({fa:.1f}%) and {sb} ({fb:.1f}%) "
+                f"(diff {diff:+.1f} pp; {ci_str}; {trunc_str})."
+            )
+        else:
+            rel_txt = "BEATS" if diff > 0 else "LOSES TO"
+            lines.append(
+                f"- **{title}:** {sa} ({fa:.1f}%) **{rel_txt}** {sb} ({fb:.1f}%) in F1 by {diff:+.1f} pp "
+                f"({ci_str}; {trunc_str})."
+            )
+    lines.append("")
+    if report_only:
+        lines.append(f"Discovery report rebuilt from `{results_out}` without calling any LLM API.")
+    else:
+        lines.append(f"Discovery prompts, predicted regions, scores, and tool traces saved to `{results_out}`.")
+    return "\n".join(lines)
+
+
+def rebuild_discovery_report_from_results_file(
+    results_path: Path,
+    *,
+    conditions_filter: list[tuple[str, str]] | None = None,
+) -> str:
+    data = json.loads(results_path.read_text(encoding="utf-8"))
+    raw_records = data.get("records")
+    if not isinstance(raw_records, dict) or not raw_records:
+        raise ValueError(f"Discovery results file {results_path} has no 'records'.")
+    allowed_keys = {ck for ck, _ in conditions_filter} if conditions_filter is not None else None
+    all_records = {
+        str(ck): [r for r in lst if isinstance(r, dict)]
+        for ck, lst in raw_records.items()
+        if isinstance(lst, list) and lst and (allowed_keys is None or ck in allowed_keys)
+    }
+    present_conditions = [(ck, clbl) for ck, clbl in CONDITIONS if ck in all_records]
+    reps_def = int(data.get("repeats") or 1)
+    stream_cnt = int(data.get("stream_count") or max((len({r.get("id") for r in v}) for v in all_records.values()), default=0))
+    cond_stats: dict[str, dict[str, Any]] = {}
+    for ck, clbl in present_conditions:
+        recs = all_records[ck]
+        eff_reps = max((int(r.get("repeat", 1)) for r in recs), default=reps_def)
+        eff_tgt = len({r.get("id") for r in recs}) or stream_cnt
+        cond_stats[ck] = _summarize_discovery_records(recs, label=clbl, reps=eff_reps, target_per_repeat=eff_tgt)
+    v_stats: dict[str, dict[str, Any] | None] = {}
+    for pk, ck_a, ck_b in DISCOVERY_VERDICT_PAIRS:
+        v_stats[pk] = (
+            compute_discovery_f1_bootstrap(all_records[ck_a], all_records[ck_b])
+            if (ck_a in cond_stats and ck_b in cond_stats)
+            else None
+        )
+    return _format_discovery_report(
+        wg_baseline=data.get("wg_baseline"),
+        present_conditions=present_conditions,
+        cond_stats=cond_stats,
+        verdict_stats=v_stats,
+        model=str(data.get("model") or "unknown"),
+        provider=str(data.get("provider") or "unknown"),
+        stream_count=stream_cnt,
+        repeats=reps_def,
+        temperature=float(data.get("temperature", 0.0)),
+        max_output_tokens=int(data.get("max_output_tokens", 16000)),
+        results_out=results_path,
+        report_only=True,
+    )
+
+
+def run_live_discovery(
+    *,
+    discovery_questions: list[dict[str, Any]],
+    bundles: dict[str, StreamBundle],
+    provider: str,
+    api_key: str,
+    base_url: str,
+    model: str,
+    enc: tiktoken.Encoding,
+    repeats: int,
+    temperature: float,
+    max_output_tokens: int,
+    concurrency: int,
+    results_out: Path,
+    selected_conditions: list[tuple[str, str]],
+    resume: bool = False,
+) -> str:
+    """Execute live discovery task with per-record checkpointing, --resume, and fatal/quota stops."""
+    workers = max(1, int(concurrency))
+    wg_baseline = compute_wg_discovery_baseline(discovery_questions, bundles)
+    q_order = {q["id"]: idx for idx, q in enumerate(discovery_questions)}
+
+    all_records: dict[str, list[dict[str, Any]]] = {}
+    records_by_key: dict[str, dict[tuple[int, str], dict[str, Any]]] = {}
+    if resume and results_out.exists():
+        loaded = load_existing_results_records(results_out)
+        for ck, lst in loaded.items():
+            idx_map: dict[tuple[int, str], dict[str, Any]] = {}
+            for rec in lst:
+                key = (int(rec.get("repeat", 0)), str(rec.get("id", "")))
+                if key not in idx_map or _is_record_completed(rec):
+                    idx_map[key] = rec
+            records_by_key[ck] = idx_map
+            all_records[ck] = sorted(
+                idx_map.values(),
+                key=lambda r: (int(r.get("repeat", 0)), q_order.get(str(r.get("id", "")), 10**9), str(r.get("id", ""))),
+            )
+
+    def _save_disc_checkpoint(status: str, *, include_bootstrap: bool = False) -> tuple[
+        list[tuple[str, str]],
+        dict[str, dict[str, Any]],
+        dict[str, dict[str, Any] | None],
+    ]:
+        present_conds = [(ck, clbl) for ck, clbl in CONDITIONS if ck in all_records and len(all_records[ck]) > 0]
+        c_stats: dict[str, dict[str, Any]] = {}
+        for ck, clbl in present_conds:
+            recs = all_records[ck]
+            eff_reps = max((int(r.get("repeat", 1)) for r in recs), default=repeats)
+            eff_tgt = len({r.get("id") for r in recs}) or len(discovery_questions)
+            c_stats[ck] = _summarize_discovery_records(recs, label=clbl, reps=eff_reps, target_per_repeat=eff_tgt)
+        v_stats: dict[str, dict[str, Any] | None] = {}
+        if include_bootstrap:
+            for pk, ck_a, ck_b in DISCOVERY_VERDICT_PAIRS:
+                v_stats[pk] = (
+                    compute_discovery_f1_bootstrap(all_records[ck_a], all_records[ck_b])
+                    if (ck_a in c_stats and ck_b in c_stats)
+                    else None
+                )
+        payload = {
+            "task": "discovery",
+            "status": status,
+            "provider": provider,
+            "model": model,
+            "conditions_requested": [ck for ck, _ in selected_conditions],
+            "temperature": temperature,
+            "max_output_tokens": max_output_tokens,
+            "stream_count": len(discovery_questions),
+            "repeats": repeats,
+            "wg_baseline": {k: v for k, v in wg_baseline.items() if k != "per_stream"},
+            "verdict_stats": v_stats,
+            "summary": c_stats,
+            "records": all_records,
+        }
+        _atomic_write_json(results_out, payload)
+        return present_conds, c_stats, v_stats
+
+    error_logger = _FirstErrorLogger()
+    stop_event = threading.Event()
+    quota_exhausted = False
+    fatal_error_msg: str | None = None
+
+    for cond_key, cond_label in selected_conditions:
+        if quota_exhausted or fatal_error_msg is not None or stop_event.is_set():
+            break
+
+        if cond_key == "packet_plus_inspect":
+            tool_mode: str | None = "full"
+        elif cond_key == "bucketed_plus_inspect":
+            tool_mode = "time_range"
+        elif cond_key in ("bucketed_exact_aggregate", "packet_exact_aggregate"):
+            tool_mode = "exact_aggregate"
+        else:
+            tool_mode = None
+
+        precomputed = [(q, build_condition_prompt(cond_key, q, bundles)) for q in discovery_questions]
+        records_by_key.setdefault(cond_key, {})
+        all_records.setdefault(cond_key, [])
+
+        def _eval_disc_one(rep: int, q: dict[str, Any], prompt: str) -> dict[str, Any]:
+            if stop_event.is_set():
+                return {"repeat": rep, "id": q["id"], "stream": q["stream"], "aborted": True, "api_error": True}
+            allowed_b = {q["stream"]: bundles[q["stream"]]}
+            call = _call_llm_single_question(
+                provider=provider,
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                user_prompt=prompt,
+                allowed_bundles=allowed_b,
+                tool_mode=tool_mode,
+                enc=enc,
+                temperature=temperature,
+                system_prompt=DISCOVERY_SYSTEM_PROMPT,
+                max_output_tokens=max_output_tokens,
+                error_logger=error_logger,
+                stop_event=stop_event,
+            )
+            if call.get("quota_exhausted") or call.get("fatal_error") or call.get("aborted"):
+                return {
+                    "repeat": rep,
+                    "id": q["id"],
+                    "stream": q["stream"],
+                    "quota_exhausted": bool(call.get("quota_exhausted")),
+                    "fatal_error": bool(call.get("fatal_error")),
+                    "aborted": bool(call.get("aborted")),
+                    "api_error": True,
+                    "error": call["error"],
+                }
+            is_api_err = bool(call.get("api_error") or call["error"])
+            is_trunc = False if is_api_err else bool(call.get("truncated", False))
+            if is_api_err or is_trunc:
+                regions, found_json = [], False
+                sc = {"hits": 0, "n_pred": 0, "n_windows": len(q["labelled_windows"]), "precision": 0.0, "recall": 0.0, "f1": 0.0, "region_hits": []}
+            else:
+                regions, found_json = extract_discovery_regions(call["reply"])
+                sc = score_discovery_regions(regions, q["labelled_windows"], max_regions=5)
+            return {
+                "repeat": rep,
+                "id": q["id"],
+                "stream": q["stream"],
+                "prompt": prompt,
+                "reply": call["reply"],
+                "labelled_windows": q["labelled_windows"],
+                "predicted_regions": regions[:5],
+                "found_json": found_json,
+                "hits": sc["hits"],
+                "n_pred": sc["n_pred"],
+                "n_windows": sc["n_windows"],
+                "precision": sc["precision"],
+                "recall": sc["recall"],
+                "f1": sc["f1"],
+                "truncated": is_trunc,
+                "not_runnable": False,
+                "api_error": is_api_err,
+                "quota_exhausted": False,
+                "fatal_error": False,
+                "finish_reason": call.get("finish_reason"),
+                "error": call["error"],
+                "prompt_tokens": int(call["prompt_tokens"]),
+                "completion_tokens": int(call["completion_tokens"]),
+                "tool_calls": call["tool_calls"],
+            }
+
+        n_q = len(precomputed)
+        for rep in range(1, repeats + 1):
+            if quota_exhausted or fatal_error_msg is not None or stop_event.is_set():
+                break
+            t0 = time.monotonic()
+            pending: list[tuple[dict[str, Any], str]] = []
+            skipped = 0
+            for q, prompt in precomputed:
+                existing = records_by_key[cond_key].get((rep, q["id"]))
+                if resume and existing is not None and _is_record_completed(existing):
+                    skipped += 1
+                else:
+                    pending.append((q, prompt))
+            if skipped > 0:
+                print(
+                    f"[Discovery | {cond_label}] rep {rep}/{repeats}: skipping {skipped}/{n_q} completed records (--resume)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            if not pending:
+                continue
+
+            done = skipped
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [pool.submit(_eval_disc_one, rep, q, prompt) for q, prompt in pending]
+                for fut in as_completed(futs):
+                    if fut.cancelled():
+                        continue
+                    rec = fut.result()
+                    if rec.get("quota_exhausted"):
+                        quota_exhausted = True
+                        stop_event.set()
+                        for other in futs:
+                            other.cancel()
+                        continue
+                    if rec.get("fatal_error"):
+                        if fatal_error_msg is None:
+                            fatal_error_msg = str(rec.get("error") or "Fatal HTTP error")
+                        stop_event.set()
+                        for other in futs:
+                            other.cancel()
+                        continue
+                    if rec.get("aborted"):
+                        continue
+
+                    records_by_key[cond_key][(rep, rec["id"])] = rec
+                    all_records[cond_key] = sorted(
+                        records_by_key[cond_key].values(),
+                        key=lambda r: (int(r.get("repeat", 0)), q_order.get(str(r.get("id", "")), 10**9)),
+                    )
+                    _save_disc_checkpoint("in_progress", include_bootstrap=False)
+                    done += 1
+                    if done % 5 == 0 or done == n_q:
+                        print(
+                            f"[Discovery | {cond_label}] rep {rep}/{repeats}: {done}/{n_q} ({time.monotonic() - t0:5.1f}s)",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+            if quota_exhausted or fatal_error_msg is not None:
+                break
+
+    if quota_exhausted:
+        _save_disc_checkpoint("quota_exhausted", include_bootstrap=False)
+        return f"Saved completed discovery progress to `{results_out}`.\n{QUOTA_EXHAUSTED_MSG}"
+    if fatal_error_msg is not None:
+        _save_disc_checkpoint("fatal_error", include_bootstrap=False)
+        return f"FATAL API ERROR ({fatal_error_msg}). Stopped immediately; saved completed discovery progress to `{results_out}`."
+
+    present_conds, c_stats, v_stats = _save_disc_checkpoint("completed", include_bootstrap=True)
+    return _format_discovery_report(
+        wg_baseline=wg_baseline,
+        present_conditions=present_conds,
+        cond_stats=c_stats,
+        verdict_stats=v_stats,
+        model=model,
+        provider=provider,
+        stream_count=len(discovery_questions),
+        repeats=repeats,
+        temperature=temperature,
+        max_output_tokens=max_output_tokens,
+        results_out=results_out,
+        report_only=False,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Templated 8-condition QA fidelity & token-efficiency benchmark on ALL real NAB holdout streams."
+        description="Templated 10-condition lookup & anomaly-discovery benchmark on ALL real NAB holdout streams."
+    )
+    parser.add_argument(
+        "--task",
+        type=str,
+        choices=("lookup", "discovery"),
+        default="lookup",
+        help="Benchmark task: 'lookup' (239 templated QA questions) or 'discovery' (31 real streams top-5 unusual regions).",
     )
     parser.add_argument("--nab-dir", type=Path, default=Path("/tmp/NAB"), help="Path to local numenta/NAB clone.")
     parser.add_argument("--answer-key", type=Path, default=DEFAULT_ANSWER_KEY_PATH, help="Locked answer key JSON path.")
-    parser.add_argument("--results-out", type=Path, default=None, help="Output JSON path (default: qa_results_<model>.json).")
+    parser.add_argument(
+        "--results-out",
+        type=Path,
+        default=None,
+        help="Output JSON path (default: qa_results_<model>.json for lookup, qa_discovery_<model>.json for discovery).",
+    )
     parser.add_argument(
         "--conditions",
         type=str,
         default=None,
-        help="Comma-separated condition numbers/keys to run in order, e.g. '2,3,5,7' (default: all 1-8).",
+        help="Comma-separated condition numbers/keys to run in order, e.g. '2,3,5,7' (default: 1-10 for lookup; 2,3,5,7,9,10 for discovery).",
     )
-    parser.add_argument("--repeats", type=int, default=3, help="Repeats for Conditions 2-8 (Condition 1 always runs once; default: 3).")
+    parser.add_argument("--repeats", type=int, default=3, help="Repeats for Conditions 2-10 (Condition 1 always runs once; default: 3).")
     parser.add_argument("--temperature", type=float, default=0.0, help="Sampling temperature (default: 0.0).")
     parser.add_argument("--max-output-tokens", type=int, default=16000, help="Max output tokens per turn including reasoning tokens (default: 16000).")
     parser.add_argument("--concurrency", type=int, default=8, help="Parallel worker threads per condition/repeat (default: 8).")
@@ -3447,7 +4953,7 @@ def main() -> None:
         type=str,
         choices=("strict_decline", "estimate_ok"),
         default="strict_decline",
-        help="System prompt variant: 'strict_decline' (decline if unsure) or 'estimate_ok' (best estimate from summaries/samples).",
+        help="System prompt variant for lookup task: 'strict_decline' or 'estimate_ok'.",
     )
     parser.add_argument(
         "--resume",
@@ -3457,19 +4963,24 @@ def main() -> None:
     parser.add_argument(
         "--report-only",
         action="store_true",
-        help="Rebuild and print the Markdown report (with bootstrap CIs & McNemar's tests) from an existing results JSON without calling any API.",
+        help="Rebuild and print the Markdown report from an existing results JSON without calling any API.",
     )
-    parser.add_argument("--limit", type=int, default=None, help="Draw a deterministic stratified sample (seed 0) of N questions across templates and streams.")
-    parser.add_argument("--raw-limit", type=int, default=None, help="Cap Condition 1 (Raw CSV) to a stratified sample of N questions from the active set (seed 0); Conditions 2-8 stay on the full active set.")
+    parser.add_argument("--limit", type=int, default=None, help="Draw a deterministic stratified sample (seed 0) of N questions (lookup) or first N streams (discovery).")
+    parser.add_argument("--raw-limit", type=int, default=None, help="Cap Condition 1 (Raw CSV) to a stratified sample of N questions from the active set (seed 0).")
     parser.add_argument("--max-context-tokens", type=int, default=None, help="Override model context limit for Condition 1 not-runnable check.")
     parser.add_argument("--provider", type=str, default=None, help="Optional override: 'openai' or 'anthropic'.")
-    parser.add_argument("--model", type=str, default=None, help="LLM model ID (writes to qa_results_<model>.json unless --results-out is set).")
+    parser.add_argument("--model", type=str, default=None, help="LLM model ID.")
     parser.add_argument("--base-url", type=str, default=None, help="Optional base URL override.")
-    parser.add_argument("--dry-run", action="store_true", help="Lock answer key, verify token parity & grader self-test without LLM calls.")
+    parser.add_argument("--dry-run", action="store_true", help="Verify schemas, token parity, and self-tests without LLM calls.")
     parser.add_argument("--yes", action="store_true", help="Skip interactive confirmation prompt before live LLM calls.")
     args = parser.parse_args()
 
-    selected_conditions = parse_conditions_arg(args.conditions)
+    if args.conditions is not None:
+        selected_conditions = parse_conditions_arg(args.conditions)
+    elif args.task == "discovery":
+        selected_conditions = [(ck, CONDITION_KEY_TO_LABEL[ck]) for ck in DISCOVERY_DEFAULT_CONDITION_KEYS]
+    else:
+        selected_conditions = list(CONDITIONS)
 
     provider, api_key, base_url, model = resolve_llm_config(
         provider_arg=args.provider,
@@ -3481,21 +4992,131 @@ def main() -> None:
     results_out = (
         args.results_out
         if args.results_out is not None
-        else default_results_path_for_model(model, prompt_variant)
+        else default_results_path_for_model(model, prompt_variant, task=args.task)
     )
 
     if args.report_only:
         cond_filter = selected_conditions if args.conditions is not None else None
-        print(rebuild_report_from_results_file(results_out, conditions_filter=cond_filter))
+        is_disc = args.task == "discovery"
+        if not is_disc and results_out.exists():
+            try:
+                peek = json.loads(results_out.read_text(encoding="utf-8"))
+                is_disc = peek.get("task") == "discovery"
+            except Exception:
+                pass
+        if is_disc:
+            print(rebuild_discovery_report_from_results_file(results_out, conditions_filter=cond_filter))
+        else:
+            print(rebuild_report_from_results_file(results_out, conditions_filter=cond_filter))
         return
 
-    # Step 1: Always generate & lock the full templated answer key FIRST strictly from real NAB raw CSVs + windows
-    all_questions, skips = build_locked_answer_key(args.nab_dir, args.answer_key)
     enc = get_tokenizer(model if api_key else None)
     context_limit = infer_context_limit(model, args.max_context_tokens)
-
-    # Step 2: Build all 8 condition representations across all real holdout streams
     bundles = build_stream_bundles(args.nab_dir, enc)
+    existing_records = load_existing_results_records(results_out) if args.resume else None
+    output_token_means, output_means_source = load_last_output_token_means(results_out)
+
+    # --- Discovery Task Branch ---
+    if args.task == "discovery":
+        disc_selftest_msg = run_discovery_self_test()
+        all_disc_qs = build_discovery_questions(bundles)
+        run_disc_qs = (
+            all_disc_qs[: args.limit]
+            if (args.limit is not None and 0 < args.limit < len(all_disc_qs))
+            else all_disc_qs
+        )
+        if args.dry_run or not api_key:
+            if not args.dry_run and not api_key:
+                print("NOTE: No LLM API key set in environment; running --dry-run only (no LLM scores reported).\n")
+            print(
+                format_discovery_dry_run_report(
+                    run_disc_qs,
+                    bundles,
+                    enc,
+                    selected_conditions=selected_conditions,
+                    repeats_c2_to_10=max(1, args.repeats),
+                    context_limit=context_limit,
+                    results_out=results_out,
+                    existing_records=existing_records,
+                    output_token_means=output_token_means,
+                    output_means_source=output_means_source,
+                    scoring_selftest_msg=disc_selftest_msg,
+                )
+            )
+            return
+
+        est = estimate_input_tokens_per_condition(
+            run_disc_qs,
+            bundles,
+            enc,
+            repeats_c2_to_6=max(1, args.repeats),
+            context_limit=context_limit,
+            system_prompt=DISCOVERY_SYSTEM_PROMPT,
+            selected_conditions=selected_conditions,
+            existing_records=existing_records,
+            output_token_means=output_token_means,
+        )
+        resume_str = ", resume=ON" if args.resume else ""
+        out_src_str = f", output_means={output_means_source.name}" if output_means_source is not None else ""
+        print(
+            f"Pre-flight token estimate [DISCOVERY] for `{model}` ({provider}, "
+            f"{len(run_disc_qs)} streams{resume_str}{out_src_str}, out={results_out.name}):"
+        )
+        grand_in = 0
+        grand_out = 0
+        any_out = False
+        for ck, clbl in selected_conditions:
+            e = est[ck]
+            grand_in += e["est_input_tokens_total"]
+            note = (
+                " (+tool round trips)"
+                if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
+                else ""
+            )
+            if e["est_output_tokens_total"] is not None:
+                any_out = True
+                grand_out += e["est_output_tokens_total"]
+                out_col = f"{e['est_output_tokens_total']:>10,} ({e['mean_output_tokens_per_q']:,.1f}/Q)"
+            else:
+                out_col = "       n/a"
+            skip_col = f" (skip {e['skipped_resume_calls']})" if e["skipped_resume_calls"] > 0 else ""
+            print(
+                f"  {clbl:68s} | reps={e['repeats']} | rem={e['remaining_calls']:4d}{skip_col:11s} "
+                f"| est_in={e['est_input_tokens_total']:>10,}{note:20s} | est_out={out_col}"
+            )
+        out_tot_str = f"{grand_out:>10,}" if any_out else "       n/a"
+        print(f"  {'TOTAL ESTIMATED TOKENS':68s} | est_in={grand_in:>10,} | est_out={out_tot_str}\n")
+
+        if not args.yes:
+            if not sys.stdin.isatty():
+                print("Aborted: non-interactive stdin without --yes. Re-run with --yes to execute live LLM calls.")
+                return
+            ans = input("Proceed with live LLM API calls? [y/N]: ").strip().lower()
+            if ans not in ("y", "yes"):
+                print("Aborted by user.")
+                return
+
+        report = run_live_discovery(
+            discovery_questions=run_disc_qs,
+            bundles=bundles,
+            provider=provider,
+            api_key=api_key,
+            base_url=base_url,
+            model=model,
+            enc=enc,
+            repeats=max(1, args.repeats),
+            temperature=args.temperature,
+            max_output_tokens=max(64, args.max_output_tokens),
+            concurrency=max(1, args.concurrency),
+            results_out=results_out,
+            selected_conditions=selected_conditions,
+            resume=args.resume,
+        )
+        print(report)
+        return
+
+    # --- Lookup Task Branch (existing 239 templated QA questions untouched) ---
+    all_questions, skips = build_locked_answer_key(args.nab_dir, args.answer_key)
     run_grader_self_test(all_questions, bundles, enc)
 
     if args.limit is not None and 0 < args.limit < len(all_questions):
@@ -3509,9 +5130,6 @@ def main() -> None:
         raw_questions = stratified_sample_questions(run_questions, args.raw_limit, seed=0)
     else:
         raw_questions = run_questions
-
-    existing_records = load_existing_results_records(results_out) if args.resume else None
-    output_token_means, output_means_source = load_last_output_token_means(results_out)
 
     # Strict no-fallback rule: if no API key is set (or --dry-run), run dry-run ONLY and never report accuracy
     if args.dry_run or not api_key:
@@ -3564,7 +5182,11 @@ def main() -> None:
     for ck, clbl in selected_conditions:
         e = est[ck]
         grand_in += e["est_input_tokens_total"]
-        note = " (+tool round trips)" if ck in ("packet_plus_inspect", "bucketed_plus_inspect") else ""
+        note = (
+            " (+tool round trips)"
+            if ck in ("packet_plus_inspect", "bucketed_plus_inspect", "bucketed_exact_aggregate", "packet_exact_aggregate")
+            else ""
+        )
         if e["est_output_tokens_total"] is not None:
             any_out = True
             grand_out += e["est_output_tokens_total"]
@@ -3573,11 +5195,11 @@ def main() -> None:
             out_col = "       n/a"
         skip_col = f" (skip {e['skipped_resume_calls']})" if e["skipped_resume_calls"] > 0 else ""
         print(
-            f"  {clbl:48s} | reps={e['repeats']} | rem={e['remaining_calls']:4d}{skip_col:11s} "
+            f"  {clbl:68s} | reps={e['repeats']} | rem={e['remaining_calls']:4d}{skip_col:11s} "
             f"| est_in={e['est_input_tokens_total']:>10,}{note:20s} | est_out={out_col}"
         )
     out_tot_str = f"{grand_out:>10,}" if any_out else "       n/a"
-    print(f"  {'TOTAL ESTIMATED TOKENS':48s} | est_in={grand_in:>10,} | est_out={out_tot_str}\n")
+    print(f"  {'TOTAL ESTIMATED TOKENS':68s} | est_in={grand_in:>10,} | est_out={out_tot_str}\n")
 
     if not args.yes:
         if not sys.stdin.isatty():
