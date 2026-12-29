@@ -77,6 +77,22 @@ code, pre, .font-mono {
 _EPOCH_SEC_MIN = 946684800.0  # 2000-01-01T00:00:00Z
 
 
+def _format_stage2_delta(codec_extra_pct: float) -> str:
+    """Format Stage-2 codec size delta from sign so it never reads 'negative more'."""
+    if codec_extra_pct > 0:
+        return f"{codec_extra_pct:.1f}% smaller"
+    if codec_extra_pct < 0:
+        return f"{abs(codec_extra_pct):.1f}% larger"
+    return "0.0% change"
+
+
+def _format_event_time(raw_t: Any) -> str:
+    """Format an event timestamp as UTC YYYY-MM-DD HH:MM when `raw_t` is Unix epoch seconds."""
+    if isinstance(raw_t, (int, float)) and not isinstance(raw_t, bool) and float(raw_t) >= _EPOCH_SEC_MIN:
+        return datetime.fromtimestamp(float(raw_t), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+    return str(raw_t)
+
+
 def _prepare_adaptive_timeline(
     timeline: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], str | None]:
@@ -186,19 +202,19 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
     gate_series = _build_token_gate_series(timeline, surprise_events)
     mass_ratio_data = [
         {
-            "payload": f"Raw Stream ({raw_tokens:,} tok)",
+            "payload": "Raw",
             "raw_mass": raw_tokens,
             "compressed_mass": 0,
             "compact_mass": 0,
         },
         {
-            "payload": f"JSON Packet ({compressed_tokens:,} tok · {tokens_saved_pct:.1f}% saved)",
+            "payload": "JSON",
             "raw_mass": 0,
             "compressed_mass": compressed_tokens,
             "compact_mass": 0,
         },
         {
-            "payload": f"Compact Codec ({compact_tokens:,} tok · {compact_saved_pct:.1f}% saved)",
+            "payload": "Compact",
             "raw_mass": 0,
             "compressed_mass": 0,
             "compact_mass": compact_tokens,
@@ -313,7 +329,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                     with Column(gap=2):
                         H3(f"{raw_tokens:,} → {compressed_tokens:,} → {compact_tokens:,} tok", code=True)
                         Muted(
-                            f"Stage 1 Gate: {tokens_saved_pct:.1f}% saved  |  Stage 2 Codec: -{codec_extra_pct:.1f}% more"
+                            f"Stage 1 Gate: {tokens_saved_pct:.1f}% saved  |  Stage 2 Codec: {_format_stage2_delta(codec_extra_pct)}"
                         )
                         Badge(f"{compact_saved_pct:.1f}% total saved", variant="info")
 
@@ -428,7 +444,7 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                 with Column(gap=2):
                     Muted(
                         f"Stage 1 (NIS Math Gate) saves {tokens_saved_pct:.1f}% vs JSON; "
-                        f"Stage 2 (Compact Tuple Codec) trims an extra {codec_extra_pct:.1f}% "
+                        f"Stage 2 (Compact Tuple Codec) is {_format_stage2_delta(codec_extra_pct)} "
                         f"({compact_saved_pct:.1f}% vs JSON · {saved_vs_csv_pct:.1f}% vs compact CSV {csv_raw_tokens:,} tok)."
                     )
                     BarChart(
@@ -491,10 +507,14 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                             peak_q = ev.get("peak_q_scale", ev.get("q_scale"))
                             dur_pts = int(ev.get("duration_points", 1))
 
+                            t_start_lbl = _format_event_time(t_start)
+                            t_end_lbl = _format_event_time(t_end)
+                            t_peak_lbl = _format_event_time(t_peak)
+
                             window_str = (
-                                f"t={t_start}–{t_end} (peak {t_peak}, {dur_pts} pts)"
+                                f"{t_start_lbl} to {t_end_lbl} (peak {t_peak_lbl}, {dur_pts} pts)"
                                 if dur_pts > 1
-                                else f"t={t_peak} (1 pt)"
+                                else f"{t_peak_lbl} (1 pt)"
                             )
                             sem_lbl = str(ev.get("label") or "").strip()
                             sev_variant = "destructive" if peak_nis >= 15.0 else "success"
@@ -516,13 +536,13 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
                     # Hierarchical Overflow Bucket Callout (Zero Silent Loss)
                     if overflow_bucket and int(overflow_bucket.get("count", 0)) > 0:
                         ov_cnt = int(overflow_bucket["count"])
-                        ov_t0 = overflow_bucket["t_start"]
-                        ov_t1 = overflow_bucket["t_end"]
+                        ov_t0 = _format_event_time(overflow_bucket["t_start"])
+                        ov_t1 = _format_event_time(overflow_bucket["t_end"])
                         ov_mean = float(overflow_bucket["mean_nis"])
                         ov_max = float(overflow_bucket["max_nis"])
                         with Row(gap=3, align="center", justify="between"):
                             Text(
-                                f"+{ov_cnt} minor events folded into overflow bucket [{ov_t0}–{ov_t1}], "
+                                f"+{ov_cnt} minor events folded into overflow bucket [{ov_t0} to {ov_t1}], "
                                 f"mean_nis={ov_mean:.2f}, max_nis={ov_max:.2f}",
                                 code=True,
                             )

@@ -682,3 +682,179 @@ def test_agent_trace_classifies_refused_and_errors_and_hides_browser_token(
     assert "token=" not in captured
 
 
+def test_run_end_logged_and_summary_printed_before_browser_hold_and_ctrl_c_exits_cleanly(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fix 1: run_end and final summary are written BEFORE hold_browser_seconds sleep, and Ctrl+C exits cleanly."""
+    temp_store = tmp_path / "profiles.json"
+    temp_store.write_text(json.dumps({"p1": {"profile_id": "p1", "base_q": 0.05}}), encoding="utf-8")
+    monkeypatch.setattr(storage, "DEFAULT_PROFILES_PATH", temp_store)
+    monkeypatch.setattr(server, "_SERVER_ROLE_OVERRIDE", None)
+    monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
+    monkeypatch.setenv("LLM_API_KEY", "fw_FAKE_KEY_HOLD_777")
+    monkeypatch.setenv("LLM_BASE_URL", "https://mock-llm.local/v1")
+    monkeypatch.setenv("LLM_MODEL", "mock-deepseek")
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+
+    turn = {"n": 0}
+
+    def _mock_handler(request: httpx.Request) -> httpx.Response:
+        turn["n"] += 1
+        if turn["n"] == 1:
+            msg = {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "type": "function",
+                        "function": {
+                            "name": "render_adaptive_dashboard",
+                            "arguments": json.dumps({"profile_id": "p1"}),
+                        },
+                    }
+                ],
+            }
+        else:
+            msg = {"role": "assistant", "content": "Dashboard is ready for inspection."}
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": msg}], "usage": {"prompt_tokens": 40, "completion_tokens": 12, "total_tokens": 52}},
+        )
+
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(_mock_handler)
+
+    def _patched_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        kwargs["transport"] = transport
+        return real_async_client(*args, **kwargs)
+
+    stub_host = agent_lab.LoopbackAppHost(
+        mcp_url="http://127.0.0.1:9/mcp",
+        app_bridge_js="export {};",
+        import_map_tag="",
+    )
+    log_dir = tmp_path / "hold_logs"
+    observed_at_hold: dict[str, Any] = {}
+
+    async def _fake_sleep(seconds: float) -> None:
+        # At the exact instant the hold starts, run_end MUST already be on disk AND summary already printed!
+        log_files = list(log_dir.glob("*.jsonl"))
+        assert len(log_files) == 1
+        events = [json.loads(l)["event"] for l in log_files[0].read_text(encoding="utf-8").splitlines()]
+        observed_at_hold["events_before_interrupt"] = events
+        observed_at_hold["stdout_before_interrupt"] = capsys.readouterr().out
+        observed_at_hold["slept_seconds"] = seconds
+        # Simulate user hitting Ctrl+C during the browser hold
+        raise KeyboardInterrupt()
+
+    async def _run() -> dict[str, Any]:
+        async with Client(server.mcp) as client:
+            with (
+                patch.object(agent_lab.httpx, "AsyncClient", side_effect=_patched_client),
+                patch.object(agent_lab.webbrowser, "open", return_value=True),
+                patch.object(agent_lab.asyncio, "sleep", side_effect=_fake_sleep),
+            ):
+                return await agent_lab.run_agent_session(
+                    prompt="Open dashboard p1",
+                    role="reader",
+                    log_dir=log_dir,
+                    open_browser=True,
+                    hold_browser_seconds=30.0,
+                    on_complete_before_hold=agent_lab._print_run_summary,
+                    mcp_client_override=client,
+                    app_host_override=stub_host,
+                )
+
+    res = asyncio.run(_run())
+    assert observed_at_hold["slept_seconds"] == 30.0
+    assert "run_end" in observed_at_hold["events_before_interrupt"]
+    assert "Dashboard is ready for inspection." in observed_at_hold["stdout_before_interrupt"]
+    assert "[done]" in observed_at_hold["stdout_before_interrupt"]
+    assert res["final_answer"] == "Dashboard is ready for inspection."
+
+
+def test_stage2_codec_wording_epoch_event_dates_and_short_payload_mass_labels() -> None:
+    """Fixes 2, 3, 4: sign-safe Stage-2 codec wording, epoch dates in event lines (codec preview untouched), unclipped bar labels."""
+    from adaptive_lab import ui_prefab
+
+    assert ui_prefab._format_stage2_delta(77.7) == "77.7% smaller"
+    assert ui_prefab._format_stage2_delta(-12.5) == "12.5% larger"
+    assert ui_prefab._format_stage2_delta(0.0) == "0.0% change"
+
+    literal_codec = "DRIFT start=10.0 end=12.0 net=+2.0\nWIN 1441107000,1441107600,1441107300,25.0,10.0,18.2,4.0,3"
+    profile = {
+        "profile_id": "polish_test",
+        "source_url": "https://example.invalid/t4013.csv",
+        "points": 300,
+        "total_samples": 2500,
+        "truncated": True,
+        "vanilla_rmse": 3.75,
+        "adaptive_rmse": 3.20,
+        "rmse_improvement_pct": 14.7,
+        "token_compression": {
+            "raw_tokens_est": 2400,
+            "csv_raw_tokens_est": 900,
+            "compressed_tokens_est": 224,
+            "compact_tokens_est": 50,
+            "tokens_saved_pct": 90.7,
+            "compact_tokens_saved_pct": 97.9,
+            "tokens_saved_vs_csv_pct": 94.4,
+            "codec_extra_savings_pct": 77.7,
+        },
+        "stream_summary": {
+            "start_estimate": 10.0,
+            "current_estimate": 12.0,
+            "net_drift": 2.0,
+            "regime_status": "calm_stable",
+            "total_surprises": 2,
+            "returned_surprises": 1,
+        },
+        "timeline": [
+            {"t": 1441107000.0, "raw": 10.0, "vanilla": 10.0, "adaptive": 10.0, "nis": 0.2, "q_scale": 1.0},
+            {"t": 1441107300.0, "raw": 25.0, "vanilla": 11.0, "adaptive": 14.0, "nis": 18.2, "q_scale": 4.0},
+        ],
+        "surprise_events": [
+            {
+                "t_start": 1441107000.0,
+                "t_end": 1441107600.0,
+                "t_peak": 1441107300.0,
+                "raw_peak": 25.0,
+                "expected_at_peak": 10.0,
+                "peak_nis": 18.2,
+                "peak_q_scale": 4.0,
+                "duration_points": 3,
+                "label": "SHIFT",
+            }
+        ],
+        "overflow_bucket": {
+            "count": 1,
+            "t_start": 1441108200.0,
+            "t_end": 1441108800.0,
+            "mean_nis": 5.1,
+            "max_nis": 5.1,
+            "total_duration_points": 2,
+        },
+        "compact_packet": literal_codec,
+    }
+    wire = ui_prefab.build_adaptive_comparison_ui(profile).to_json()
+    blob = json.dumps(wire, ensure_ascii=False)
+
+    # Fix 2: positive codec savings says "77.7% smaller", never "-77.7% more"
+    assert "Stage 2 Codec: 77.7% smaller" in blob
+    assert "-77.7% more" not in blob
+
+    # Fix 3: human-readable event & overflow lines show UTC dates; literal Stage-2 codec preview stays intact
+    assert "2015-09-01 11:30 to 2015-09-01 11:40 (peak 2015-09-01 11:35, 3 pts)" in blob
+    assert "[2015-09-01 11:50 to 2015-09-01 12:00]" in blob
+    assert literal_codec.replace("\n", "\\n") in blob
+
+    # Fix 4: Payload Mass Ratio horizontal bar uses concise unclipped labels
+    assert '"payload": "Raw"' in blob
+    assert '"payload": "JSON"' in blob
+    assert '"payload": "Compact"' in blob
+
+
+

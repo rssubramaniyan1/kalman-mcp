@@ -28,6 +28,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -594,6 +595,7 @@ async def run_agent_session(
     open_browser: bool = True,
     max_steps: int = MAX_AGENT_STEPS,
     hold_browser_seconds: float = 0.0,
+    on_complete_before_hold: Callable[[dict[str, Any]], None] | None = None,
     mcp_client_override: Any | None = None,
     app_host_override: LoopbackAppHost | None = None,
 ) -> dict[str, Any]:
@@ -846,8 +848,41 @@ async def run_agent_session(
             async with Client(mcp_url) as client:
                 await _run_with_client(client)
 
-        if ui_urls_opened and managed_host is not None and hold_browser_seconds > 0:
-            await asyncio.sleep(hold_browser_seconds)
+        safe_ui_urls = [_strip_token_from_url(u) for u in ui_urls_opened]
+        logger.log(
+            "run_end",
+            {
+                "status": status,
+                "final_answer": final_answer,
+                "total_tool_calls": len(tool_trace),
+                "total_tokens": total_usage,
+                "ui_urls_opened": safe_ui_urls,
+            },
+        )
+        result_summary: dict[str, Any] = {
+            "status": status,
+            "role": norm_role,
+            "log_path": str(logger.path),
+            "tool_calls": tool_trace,
+            "ui_urls_opened": safe_ui_urls,
+            "total_tokens": total_usage,
+            "final_answer": final_answer,
+        }
+        if on_complete_before_hold is not None:
+            on_complete_before_hold(result_summary)
+
+        # Hold the loopback AppBridge host ONLY after run_end is logged and summary is printed.
+        if ui_urls_opened and active_host is not None and hold_browser_seconds > 0:
+            print(
+                f"\n[ui] Holding local browser host for {hold_browser_seconds:g}s (Ctrl+C to close cleanly)...",
+                flush=True,
+            )
+            try:
+                await asyncio.sleep(hold_browser_seconds)
+            except (KeyboardInterrupt, asyncio.CancelledError):
+                print("\n[ui] Closing local browser host.", flush=True)
+
+        return result_summary
 
     except Exception as exc:
         status = f"error: {exc}"
@@ -858,37 +893,26 @@ async def run_agent_session(
                 "final_answer": final_answer,
                 "total_tool_calls": len(tool_trace),
                 "total_tokens": total_usage,
-                "ui_urls_opened": ui_urls_opened,
+                "ui_urls_opened": [_strip_token_from_url(u) for u in ui_urls_opened],
             },
         )
         raise
-    else:
-        logger.log(
-            "run_end",
-            {
-                "status": status,
-                "final_answer": final_answer,
-                "total_tool_calls": len(tool_trace),
-                "total_tokens": total_usage,
-                "ui_urls_opened": ui_urls_opened,
-            },
-        )
     finally:
         if managed_host is not None:
             managed_host.stop()
         if managed_server is not None:
             managed_server.stop()
 
-    safe_ui_urls = [_strip_token_from_url(u) for u in ui_urls_opened]
-    return {
-        "status": status,
-        "role": norm_role,
-        "log_path": str(logger.path),
-        "tool_calls": tool_trace,
-        "ui_urls_opened": safe_ui_urls,
-        "total_tokens": total_usage,
-        "final_answer": final_answer,
-    }
+
+def _print_run_summary(result: dict[str, Any]) -> None:
+    """Print the final answer and [done] summary line before any browser hold begins."""
+    print("\n--- Final Answer ---", flush=True)
+    print(result["final_answer"], flush=True)
+    print(
+        f"\n[done] role={result['role']} | tool_calls={len(result['tool_calls'])} | "
+        f"tokens={result['total_tokens']['total_tokens']} | log={result['log_path']}",
+        flush=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -922,22 +946,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    result = asyncio.run(
-        run_agent_session(
-            prompt=args.prompt,
-            role=args.role,
-            log_dir=args.log_dir,
-            model_override=args.model,
-            open_browser=not args.no_browser,
-            hold_browser_seconds=args.hold_browser_seconds,
+    try:
+        asyncio.run(
+            run_agent_session(
+                prompt=args.prompt,
+                role=args.role,
+                log_dir=args.log_dir,
+                model_override=args.model,
+                open_browser=not args.no_browser,
+                hold_browser_seconds=args.hold_browser_seconds,
+                on_complete_before_hold=_print_run_summary,
+            )
         )
-    )
-    print("\n--- Final Answer ---")
-    print(result["final_answer"])
-    print(
-        f"\n[done] role={result['role']} | tool_calls={len(result['tool_calls'])} | "
-        f"tokens={result['total_tokens']['total_tokens']} | log={result['log_path']}"
-    )
+    except KeyboardInterrupt:
+        print("\n[ui] Interrupted; local host shut down cleanly.", flush=True)
 
 
 if __name__ == "__main__":
