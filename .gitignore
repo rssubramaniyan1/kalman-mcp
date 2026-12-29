@@ -9,3 +9,4 @@ __pycache__/
 adaptive_lab/benchmarks/data/
 *.csv.gz
 *.parquet
+adaptive_lab/benchmarks/check_*.json
