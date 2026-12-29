@@ -119,11 +119,12 @@ Every agent run writes one JSONL file to [`logs/`](logs/): each LLM request and 
 | Packet + `exact_aggregate` | 95.0% | 97.5% |
 | Stream name, dates and row count only + `exact_aggregate` | 92.5% | 96.7% |
 
-- **The exact query tool is what matters.** Adding it took accuracy from about 78–80% to 91–97% and cut tokens per correct answer from about 14,500–18,400 to about 5,600–6,300.
+- **The exact query tool is what matters.** Adding it took accuracy from about 78–80% to 91–97% and cut tokens per correct answer from about 14,500–18,400 to about 5,600–6,300 with the packet (about 8,600–9,000 with buckets).
 - **The surprise packet barely beat plain buckets.** Alone or with the zoom tool, the differences were within the confidence intervals on both models. With `exact_aggregate`, the packet scored 3 to 4 points higher than buckets (clear of zero on MiniMax, borderline on DeepSeek).
 - **A summary barely matters once the tool exists.** Giving the model only the stream's name, dates and row count (no packet and no buckets) scored 92.5% and 96.7%, and was the cheapest setup per correct answer.
 - **Finding anomalies is the detector's job.** A simple detector alone scored F1 42.5. Model setups ranged from 32.5 to 46.5 and none was significantly better.
-- **Provenance check.** Replayed over 186 recorded answers to one question type, 132 traced to their tool calls and 1 of those was wrong; of 47 wrong answers, 46 did not trace. Most of those 47 (39) were simply unfinished, so the check's own contribution rests on a handful of cases. The replay matched each answer against differences of that question's recorded median calls; the structured `verify_answer(claims=...)` path, where the model names its source calls, has tests but has not been measured on live answers. Tracing shows where a number came from. It does not show the right question was asked: demo case D is a real answer that traces perfectly and is still wrong.
+- **Provenance check.** Replayed over 186 recorded answers to one question type, 132 traced to their tool calls and 1 of those was wrong; of 47 wrong answers, 46 did not trace. Most of those 47 (39) were simply unfinished, so the check's own contribution rests on a handful of cases. The replay matched each answer against differences of that question's recorded median calls; the structured `verify_answer(claims=...)` path, where the model names its source calls, has tests but has not been measured on live answers. Tracing shows where a number came from. It does not show the right question was asked: demo case D is a real answer that traces perfectly and is still wrong. A later check of the 132 traced answers found that 22 ran their medians over a different number of rows than the question specified (9 of them off by one or two rows), and 21 of those 22 still passed grading because numeric answers are accepted within a tolerance. An outside review of the results reported 4 more with the right row count but shifted time boundaries.
+- **The model can misread a correct tool result.** In 12 DeepSeek answers the tool returned a count of zero and the model still answered yes. All 12 were graded wrong.
 
 ## What was retired
 
@@ -134,7 +135,7 @@ Every agent run writes one JSONL file to [`logs/`](logs/): each LLM request and 
 
 ## Limits
 
-Two mid-size models, one public benchmark, 31 streams, and questions that suit a query tool. The filter comparison in the dashboard uses the last 300 points of a stream by default and says so.
+Two mid-size models, one public benchmark, 31 streams, and questions that suit a query tool. The zoom tool was allowed 3 calls per question and the exact tool 6, so the two are not compared on an equal call budget. Numeric answers are graded within a tolerance (15% of the true value, or 5% of the stream's interquartile range if larger), so a graded-correct answer is not always an exact one. The filter comparison in the dashboard uses the last 300 points of a stream by default and says so.
 
 ## Filter notes
 
