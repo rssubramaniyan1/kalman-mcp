@@ -1,36 +1,49 @@
 """FastMCP 3.2+ (`fastmcp[apps]`) server: `kalman-adaptive-lab-mcp`.
 
-Registers 5 tools:
+Registers 7 tools:
   1. fetch_and_benchmark_stream  — Live NOAA/USGS/JSON/CSV or preset fetch + Vanilla vs. NIS-Adaptive KF + compression
   2. manage_filter_profiles      — Local JSON CRUD with read-only permission guard, inspect_window zoom & cache hydration
   3. render_adaptive_dashboard   — Prefab UI (@mcp.tool(app=True)) proving Adaptive KF vs. Vanilla KF
   4. exact_aggregate             — Exact server-side aggregation over raw streams with validation + per-session call ledger
   5. verify_answer               — Deterministic claim verification recomputed strictly from named ledger calls
+  6. render_claims_ledger        — Prefab UI (@mcp.tool(app=True)) inspecting claim provenance, certificates & ranges
+  7. render_claims_demo          — Prefab UI (@mcp.tool(app=True)) deterministic demo fixtures (Cases A, B, C, D)
 """
 
 from __future__ import annotations
 
 from collections import OrderedDict
-from typing import Any
+from datetime import datetime
+from typing import Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from prefab_ui.app import PrefabApp
 
 try:
+    from .benchmarks import bench_nab
     from .data_loaders import load_time_series
+    from .demo_claims import DemoCase, render_claims_demo as _render_claims_demo_view
     from .exact_ops import compute_exact_aggregate
     from .kalman_adaptive import FilterMode, run_adaptive_benchmark
     from .provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
     from .storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
-    from .ui_prefab import build_adaptive_comparison_ui
+    from .ui_prefab import (
+        build_adaptive_comparison_ui,
+        render_claims_ledger as _render_claims_ledger_view,
+    )
 except ImportError:
+    from benchmarks import bench_nab
     from data_loaders import load_time_series
+    from demo_claims import DemoCase, render_claims_demo as _render_claims_demo_view
     from exact_ops import compute_exact_aggregate
     from kalman_adaptive import FilterMode, run_adaptive_benchmark
     from provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
     from storage import StoreCorruptError, list_profile_ids, manage_profile, read_profile_or_none
-    from ui_prefab import build_adaptive_comparison_ui
+    from ui_prefab import (
+        build_adaptive_comparison_ui,
+        render_claims_ledger as _render_claims_ledger_view,
+    )
 
 # Bounded LRU cache (max 32 entries) keyed strictly by explicit benchmark_id
 MAX_CACHE_ENTRIES = 32
@@ -229,8 +242,8 @@ def _resolve_server_stream(
     stream: str | None = None,
     benchmark_id: str | None = None,
     profile_id: str | None = None,
-) -> tuple[str | None, list[float] | None, list[float] | None, dict[str, Any] | None]:
-    """Resolve raw `(timestamps, values)` from cached benchmark, saved profile, or built-in preset."""
+) -> tuple[str | None, list[datetime] | list[float] | None, list[float] | None, dict[str, Any] | None]:
+    """Resolve raw `(timestamps, values)` from cached benchmark, saved profile, preset, or NAB stream."""
     # 1. Explicit benchmark_id in server cache
     if benchmark_id:
         cached = _BENCHMARK_CACHE.get(str(benchmark_id))
@@ -301,6 +314,13 @@ def _resolve_server_stream(
             prof = None
         if prof is not None:
             return _resolve_server_stream(profile_id=s_clean)
+        # 3b. NAB relative CSV path (e.g. 'realTraffic/occupancy_t4013.csv')
+        if s_clean.endswith(".csv") and "/" in s_clean:
+            try:
+                nab_st = bench_nab.load_nab_stream(s_clean)
+                return nab_st.rel_path, nab_st.timestamps, [float(v) for v in nab_st.values.tolist()], None
+            except FileNotFoundError:
+                pass
 
     # 4. If exactly one benchmark is cached and no identifier was supplied, use it
     if not stream and len(_BENCHMARK_CACHE) == 1:
@@ -402,6 +422,31 @@ def verify_answer(
         answer_text=answer_text,
         session_id=session_id,
     )
+
+
+@mcp.tool(app=True)
+def render_claims_ledger(
+    stream: str,
+    answer_text: str,
+    claims: list[dict[str, Any]],
+    session_id: str | None = None,
+) -> PrefabApp | dict[str, Any]:
+    """Render the Prefab Claims Ledger UI verifying claims strictly against the session call ledger."""
+    return _render_claims_ledger_view(
+        stream=stream,
+        answer_text=answer_text,
+        claims=claims,
+        session_id=session_id,
+        ledger=_CALL_LEDGER,
+    )
+
+
+@mcp.tool(app=True)
+def render_claims_demo(
+    case: DemoCase = "A",
+) -> PrefabApp | dict[str, Any]:
+    """Render a deterministic Claims Ledger demo fixture on real NAB streams (case 'A', 'B', 'C', or 'D')."""
+    return _render_claims_demo_view(case=case, ledger=_CALL_LEDGER)
 
 
 if __name__ == "__main__":

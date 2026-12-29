@@ -33,6 +33,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -51,6 +52,8 @@ from adaptive_lab.kalman_adaptive import ClassifierKF, _adaptive_kf_tick  # noqa
 PROFILES = ("standard", "reward_low_FP_rate", "reward_low_FN_rate")
 PROBATION_PERCENT = 0.15
 PROBATION_MAX_ROWS = int(PROBATION_PERCENT * 5000)  # Exact NAB spec: 750 rows
+NAB_DIR_ENV_VAR = "NAB_DIR"
+DEFAULT_NAB_DIR = Path("/tmp/NAB")
 
 # Published NAB reference detectors to display (Windowed Gaussian covers 3-sigma baseline)
 NAB_PUBLISHED_REFS = [
@@ -75,6 +78,57 @@ def _parse_dt(raw: str) -> datetime:
 
 def _probation_len(n_rows: int) -> int:
     return min(math.floor(PROBATION_PERCENT * n_rows), PROBATION_MAX_ROWS)
+
+
+def resolve_nab_dir(nab_dir: Path | str | None = None) -> Path:
+    """Resolve the local NAB repository path from an explicit argument, `NAB_DIR`, or `/tmp/NAB`."""
+    if nab_dir is not None:
+        return Path(nab_dir)
+    env_val = os.environ.get(NAB_DIR_ENV_VAR, "").strip()
+    if env_val:
+        return Path(env_val)
+    return DEFAULT_NAB_DIR
+
+
+def load_nab_stream(rel_path: str, nab_dir: Path | str | None = None) -> NABStream:
+    """Load a single NAB stream by relative path (e.g. `realTraffic/occupancy_t4013.csv`).
+
+    Uses the same `labels/combined_windows.json` and `data/<rel_path>` layout as
+    `load_nab_corpus`, raising `FileNotFoundError` with the expected path and setup
+    instructions if the NAB checkout or requested stream file is missing.
+    """
+    root = resolve_nab_dir(nab_dir)
+    labels_path = root / "labels" / "combined_windows.json"
+    if not labels_path.exists():
+        raise FileNotFoundError(
+            f"Missing NAB labels file '{labels_path}'. Set {NAB_DIR_ENV_VAR} to an existing "
+            f"numenta/NAB checkout or clone it to '{root}':\n"
+            f"  git clone --depth 1 https://github.com/numenta/NAB.git {root}"
+        )
+
+    windows_map: dict[str, list[list[str]]] = json.loads(labels_path.read_text(encoding="utf-8"))
+    clean_rel = str(rel_path).strip().lstrip("/")
+    csv_path = root / "data" / clean_rel
+    if clean_rel not in windows_map or not csv_path.exists():
+        raise FileNotFoundError(
+            f"NAB stream '{clean_rel}' not found at '{csv_path}' (NAB root: '{root}'). "
+            f"Verify the stream path or set {NAB_DIR_ENV_VAR}."
+        )
+
+    ts: list[datetime] = []
+    vals: list[float] = []
+    with csv_path.open("r", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        for row in reader:
+            ts.append(_parse_dt(row["timestamp"]))
+            vals.append(float(row["value"]))
+    win_dt = [(_parse_dt(a), _parse_dt(b)) for a, b in windows_map[clean_rel]]
+    return NABStream(
+        rel_path=clean_rel,
+        timestamps=ts,
+        values=np.asarray(vals, dtype=np.float64),
+        windows=win_dt,
+    )
 
 
 def load_nab_corpus(nab_dir: Path) -> tuple[list[NABStream], dict[str, Any], dict[str, Any], dict[str, Any]]:

@@ -10,3 +10,4 @@ adaptive_lab/benchmarks/data/
 *.csv.gz
 *.parquet
 adaptive_lab/benchmarks/check_*.json
+adaptive_lab/docs/claims_ledger_*.html

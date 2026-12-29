@@ -3,22 +3,48 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
+from prefab_ui.actions import SetState
 from prefab_ui.app import PrefabApp
 from prefab_ui.components import (
+    Alert,
+    AlertDescription,
+    AlertTitle,
     Badge,
+    Button,
     Card,
     CardContent,
+    CardDescription,
     CardHeader,
     CardTitle,
     Column,
+    Elif,
     H3,
+    If,
     Muted,
     Row,
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
     Text,
 )
 from prefab_ui.components.charts import BarChart, ChartSeries, LineChart
+
+try:
+    from .benchmarks import bench_nab
+    from .data_loaders import load_time_series
+    from .exact_ops import TS_FMT, parse_flexible_ts
+    from .provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
+except ImportError:
+    from benchmarks import bench_nab
+    from data_loaders import load_time_series
+    from exact_ops import TS_FMT, parse_flexible_ts
+    from provenance import CallLedger, DEFAULT_SESSION_ID, verify_answer_against_ledger
 
 DARK_3B1B_CSS = """
 html, body, .pf-app-root {
@@ -437,4 +463,555 @@ def build_adaptive_comparison_ui(profile: dict[str, Any]) -> PrefabApp:
         title=f"Kalman Adaptive Lab · {profile_id}",
         css_class="dark bg-[#0A0A0A] text-slate-100",
         css=[DARK_3B1B_CSS],
+    )
+
+
+CLAIMS_LEDGER_CSS = """
+html, body, .pf-app-root {
+  background-color: #0A0A0A !important;
+  color: #E2E8F0 !important;
+}
+#root {
+  max-width: 1440px !important;
+  margin: 0 auto !important;
+  padding: 1.5rem !important;
+}
+.pf-card {
+  background-color: #111318 !important;
+  border-color: #334155 !important;
+  color: #E2E8F0 !important;
+}
+.pf-muted {
+  color: #94A3B8 !important;
+}
+code, pre, .font-mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace !important;
+}
+""".strip()
+
+
+def _format_ts_label(ts: datetime | float | int | str) -> str:
+    """Format a timestamp consistently for display headers and chart axes."""
+    if isinstance(ts, datetime):
+        return ts.strftime(TS_FMT)
+    if isinstance(ts, (int, float)):
+        return f"{float(ts):g}"
+    return str(ts)
+
+
+def _downsample_chart_rows(
+    timestamps: list[datetime] | list[float],
+    values: list[float],
+    *,
+    max_points: int = 320,
+) -> list[dict[str, Any]]:
+    """Build chart rows (`t`, `value`), preserving endpoints and downsampling long streams cleanly."""
+    n = min(len(timestamps), len(values))
+    if n == 0:
+        return []
+    if n <= max_points:
+        return [
+            {"t": _format_ts_label(timestamps[i]), "value": round(float(values[i]), 6)}
+            for i in range(n)
+        ]
+
+    # Bucketed min/max preservation keeps sharp spikes visible while staying <= max_points
+    buckets = max(1, (max_points - 2) // 2)
+    indices: set[int] = {0, n - 1}
+    step = (n - 2) / buckets
+    for b in range(buckets):
+        lo = 1 + int(b * step)
+        hi = min(n - 1, max(lo + 1, 1 + int((b + 1) * step)))
+        sub_vals = values[lo:hi]
+        if not sub_vals:
+            continue
+        min_rel = min(range(len(sub_vals)), key=lambda j: sub_vals[j])
+        max_rel = max(range(len(sub_vals)), key=lambda j: sub_vals[j])
+        indices.add(lo + min_rel)
+        indices.add(lo + max_rel)
+
+    ordered = sorted(indices)
+    return [
+        {"t": _format_ts_label(timestamps[i]), "value": round(float(values[i]), 6)}
+        for i in ordered
+    ]
+
+
+def _slice_stream_range(
+    timestamps: list[datetime] | list[float],
+    values: list[float],
+    t_start: Any,
+    t_end: Any,
+) -> tuple[list[datetime] | list[float], list[float]]:
+    """Extract the exact `[t_start, t_end]` slice matching `exact_ops.compute_exact_aggregate`."""
+    if not timestamps:
+        return [], []
+    is_dt = isinstance(timestamps[0], datetime)
+    if is_dt:
+        dt_list: list[datetime] = list(timestamps)  # type: ignore[arg-type]
+        lo = parse_flexible_ts(str(t_start)) if t_start is not None else dt_list[0]
+        hi = parse_flexible_ts(str(t_end)) if t_end is not None else dt_list[-1]
+        sel_ts: list[datetime] = []
+        sel_vals: list[float] = []
+        for ts_i, v_i in zip(dt_list, values):
+            if lo <= ts_i <= hi:
+                sel_ts.append(ts_i)
+                sel_vals.append(float(v_i))
+        return sel_ts, sel_vals
+
+    f_list = [float(t) for t in timestamps]  # type: ignore[arg-type]
+    lo_f = float(t_start) if t_start is not None else f_list[0]
+    hi_f = float(t_end) if t_end is not None else f_list[-1]
+    sel_f: list[float] = []
+    sel_fv: list[float] = []
+    for t_i, v_i in zip(f_list, values):
+        if lo_f <= t_i <= hi_f:
+            sel_f.append(t_i)
+            sel_fv.append(float(v_i))
+    return sel_f, sel_fv
+
+
+def _resolve_stream_for_ledger(
+    stream: str,
+) -> tuple[str | None, list[datetime] | list[float] | None, list[float] | None, dict[str, Any] | None]:
+    """Resolve a NAB stream (via `bench_nab`) or built-in preset without hardcoding paths."""
+    clean_stream = str(stream or "").strip()
+    if not clean_stream:
+        nab_root = bench_nab.resolve_nab_dir()
+        return None, None, None, {
+            "error": "NAB_DATA_NOT_FOUND",
+            "stream": clean_stream,
+            "expected_location": str(nab_root / "data"),
+            "env_var": bench_nab.NAB_DIR_ENV_VAR,
+            "how_to_set": (
+                f"Pass a valid NAB stream path (e.g. 'realTraffic/occupancy_t4013.csv') and set "
+                f"{bench_nab.NAB_DIR_ENV_VAR} to your local numenta/NAB checkout (default: {nab_root})."
+            ),
+            "message": "Empty stream name supplied to render_claims_ledger.",
+        }
+
+    if clean_stream.startswith("preset:"):
+        try:
+            pts, _ = load_time_series(clean_stream)
+        except ValueError as exc:
+            return None, None, None, {
+                "error": "STREAM_NOT_FOUND",
+                "stream": clean_stream,
+                "expected_location": clean_stream,
+                "how_to_set": "Pass a valid preset name or a NAB stream relative path.",
+                "message": str(exc),
+            }
+        if not pts:
+            return None, None, None, {
+                "error": "EMPTY_STREAM",
+                "stream": clean_stream,
+                "expected_location": clean_stream,
+                "how_to_set": "Ensure the stream contains at least one reading.",
+                "message": f"Preset stream '{clean_stream}' returned 0 readings.",
+            }
+        return (
+            clean_stream,
+            [float(p["t"]) for p in pts],
+            [float(p["value"]) for p in pts],
+            None,
+        )
+
+    nab_root = bench_nab.resolve_nab_dir()
+    expected_labels = nab_root / "labels" / "combined_windows.json"
+    expected_csv = nab_root / "data" / clean_stream.lstrip("/")
+    try:
+        nab_st = bench_nab.load_nab_stream(clean_stream)
+    except FileNotFoundError as exc:
+        expected_loc = str(expected_labels if not expected_labels.exists() else expected_csv)
+        return None, None, None, {
+            "error": "NAB_DATA_NOT_FOUND",
+            "stream": clean_stream,
+            "expected_location": expected_loc,
+            "env_var": bench_nab.NAB_DIR_ENV_VAR,
+            "how_to_set": (
+                f"Clone numenta/NAB (`git clone --depth 1 https://github.com/numenta/NAB.git {nab_root}`) "
+                f"or set the {bench_nab.NAB_DIR_ENV_VAR} environment variable to an existing NAB checkout."
+            ),
+            "message": str(exc),
+        }
+
+    vals = [float(v) for v in nab_st.values.tolist()]
+    if not nab_st.timestamps or not vals:
+        return None, None, None, {
+            "error": "EMPTY_STREAM",
+            "stream": nab_st.rel_path,
+            "expected_location": str(expected_csv),
+            "env_var": bench_nab.NAB_DIR_ENV_VAR,
+            "how_to_set": f"Verify '{expected_csv}' contains valid timestamp,value rows.",
+            "message": f"NAB stream '{nab_st.rel_path}' has 0 readings.",
+        }
+    return nab_st.rel_path, nab_st.timestamps, vals, None
+
+
+def _status_badge_variant(status: str) -> str:
+    """Map verify_answer status strings to neutral/diagnostic badge variants."""
+    if status == "verified":
+        return "info"
+    if status == "mismatch":
+        return "destructive"
+    return "warning"
+
+
+def _format_returned_value(returned: dict[str, Any]) -> str:
+    """Format stored ledger returned payload concisely for the claim certificate."""
+    if not isinstance(returned, dict) or not returned:
+        return "—"
+    if "error" in returned:
+        return f"error: {returned['error']}"
+    parts: list[str] = []
+    if "result" in returned:
+        parts.append(f"result={returned['result']}")
+    if "value" in returned:
+        parts.append(f"value={returned['value']}")
+    if "timestamp" in returned:
+        parts.append(f"timestamp={returned['timestamp']}")
+    return ", ".join(parts) if parts else json.dumps(returned)
+
+
+def _get_default_ledger() -> CallLedger:
+    """Lazily obtain the MCP server's shared CallLedger without circular top-level imports."""
+    try:
+        from . import server as _server_mod
+    except ImportError:
+        import server as _server_mod  # type: ignore[no-redef]
+    return _server_mod._CALL_LEDGER
+
+
+def render_claims_ledger(
+    stream: str,
+    answer_text: str,
+    claims: list[dict[str, Any]],
+    session_id: str | None = None,
+    *,
+    ledger: CallLedger | None = None,
+    demo_caption: str | None = None,
+) -> PrefabApp | dict[str, Any]:
+    """Verify claims against the session call ledger and render the Prefab Claims Ledger view.
+
+    - Reuses `bench_nab.load_nab_stream` (via `NAB_DIR` or default NAB location) with no
+      hardcoded paths. Missing NAB data returns a structured error dict (never an empty chart).
+    - Displays only the statuses returned by `verify_answer` (`verified`, `mismatch`,
+      `unknown_call`) and always shows the fixed verification note.
+    - Selecting a claim reveals each referenced call's stored certificate plus a dedicated
+      sub-range `LineChart` of `[t_start, t_end]` (since `prefab-ui` 0.22.0 `LineChart`
+      has no native range highlight).
+    """
+    resolved_stream, timestamps, values, err = _resolve_stream_for_ledger(stream)
+    if err is not None or resolved_stream is None or timestamps is None or values is None:
+        return err or {
+            "error": "NAB_DATA_NOT_FOUND",
+            "stream": stream,
+            "expected_location": str(bench_nab.resolve_nab_dir()),
+            "env_var": bench_nab.NAB_DIR_ENV_VAR,
+            "how_to_set": f"Set {bench_nab.NAB_DIR_ENV_VAR} to a local numenta/NAB clone.",
+            "message": f"Unable to resolve stream '{stream}'.",
+        }
+
+    active_ledger = ledger if ledger is not None else _get_default_ledger()
+    sid = (session_id or DEFAULT_SESSION_ID).strip() or DEFAULT_SESSION_ID
+    verification = verify_answer_against_ledger(
+        active_ledger,
+        claims,
+        answer_text=answer_text,
+        session_id=sid,
+    )
+
+    row_count = len(values)
+    t_first = _format_ts_label(timestamps[0])
+    t_last = _format_ts_label(timestamps[-1])
+    main_chart_rows = _downsample_chart_rows(timestamps, values, max_points=320)
+    claim_results: list[dict[str, Any]] = list(verification.get("claims") or [])
+    unclaimed_numbers: list[Any] = list(verification.get("unclaimed_numbers") or [])
+    fixed_note = str(verification.get("note") or "")
+
+    card_cls = "pf-card bg-[#111318] border border-[#334155] text-slate-100"
+
+    with Column(gap=4, css_class="bg-[#0A0A0A] text-slate-100 p-4") as view:
+        # 1. Header: stream name, time span, row count
+        with Column(gap=1):
+            with Row(gap=2, align="center", justify="between"):
+                H3(f"Claims Ledger · {resolved_stream}", code=True)
+                with Row(gap=2):
+                    Badge(f"{row_count:,} rows", variant="secondary")
+                    Badge(f"session: {sid}", variant="outline")
+            Muted(f"Time span: {t_first} to {t_last}  |  Total readings: {row_count:,}", code=True)
+            if demo_caption:
+                with Alert(variant="warning"):
+                    AlertTitle("Demo Case Note")
+                    AlertDescription(demo_caption)
+
+        # 2. Fixed note from verify_answer — always visible, never collapsed
+        with Alert(variant="info"):
+            AlertTitle("Provenance Scope")
+            AlertDescription(fixed_note)
+
+        # 3. Main stream chart
+        with Card(css_class=card_cls):
+            with CardHeader():
+                CardTitle(f"Stream Overview · {resolved_stream}")
+                CardDescription(
+                    f"Full range {t_first} to {t_last} ({row_count:,} raw readings"
+                    + (
+                        f", plotted at {len(main_chart_rows)} points"
+                        if len(main_chart_rows) < row_count
+                        else ""
+                    )
+                    + ")"
+                )
+            with CardContent():
+                LineChart(
+                    data=main_chart_rows,
+                    series=[
+                        ChartSeries(
+                            data_key="value",
+                            label=resolved_stream,
+                            color="#38bdf8",
+                        )
+                    ],
+                    x_axis="t",
+                    x_axis_label="Timestamp",
+                    y_axis_label="Value",
+                    height=260,
+                    show_dots=False,
+                    show_legend=True,
+                    show_grid=True,
+                )
+
+        # 4. Answer panel
+        with Card(css_class=card_cls):
+            with CardHeader():
+                CardTitle("Answer Text")
+            with CardContent():
+                Text(answer_text if answer_text else "(No answer text supplied.)")
+
+        # 5. Claims table (one row per claim; click button to select and inspect certificate)
+        with Card(css_class=card_cls):
+            with CardHeader():
+                CardTitle(f"Claims ({len(claim_results)})")
+                CardDescription(
+                    "Select a claim row to inspect its source-call certificates and exact query ranges below."
+                )
+            with CardContent():
+                if not claim_results:
+                    Muted("No structured claims were submitted.")
+                else:
+                    with Table():
+                        with TableHeader():
+                            with TableRow():
+                                TableHead("Select")
+                                TableHead("Value")
+                                TableHead("How")
+                                TableHead("Source Calls")
+                                TableHead("Status")
+                                TableHead("Recomputed")
+                        with TableBody():
+                            for idx, cr in enumerate(claim_results):
+                                status_str = str(cr.get("status", "mismatch"))
+                                src_list = cr.get("source_calls") or []
+                                src_label = (
+                                    ", ".join(f"#{cid}" for cid in src_list)
+                                    if isinstance(src_list, list) and src_list
+                                    else "—"
+                                )
+                                recomp_val = cr.get("recomputed")
+                                recomp_str = (
+                                    str(recomp_val)
+                                    if recomp_val is not None
+                                    else "—"
+                                )
+                                with TableRow():
+                                    with TableCell():
+                                        Button(
+                                            f"Claim #{idx + 1}",
+                                            size="sm",
+                                            variant="outline",
+                                            on_click=SetState("selected_claim", idx),
+                                        )
+                                    with TableCell():
+                                        Text(str(cr.get("value", "—")), code=True)
+                                    with TableCell():
+                                        Text(str(cr.get("how", "—")), code=True)
+                                    with TableCell():
+                                        Text(src_label, code=True)
+                                    with TableCell():
+                                        Badge(status_str, variant=_status_badge_variant(status_str))
+                                    with TableCell():
+                                        if status_str == "mismatch":
+                                            Text(f"recomputed: {recomp_str}", code=True)
+                                        else:
+                                            Text(recomp_str, code=True)
+
+        # 6. Unclaimed numbers — separate warning section under exact heading "Numbers with no claim"
+        with Card(css_class=card_cls):
+            with CardHeader():
+                CardTitle("Numbers with no claim")
+            with CardContent():
+                if unclaimed_numbers:
+                    with Alert(variant="warning"):
+                        AlertTitle("Unclaimed numeric values in answer text")
+                        AlertDescription(
+                            "The numbers below appear in the answer text without a matching structured claim: "
+                            + ", ".join(str(n) for n in unclaimed_numbers)
+                        )
+                    with Row(gap=2):
+                        for num in unclaimed_numbers:
+                            Badge(str(num), variant="warning")
+                else:
+                    Muted("None detected in answer text.")
+
+        # 7. Selected claim certificate + per-call range sub-chart(s)
+        if claim_results:
+            with Card(css_class=card_cls):
+                with CardHeader():
+                    CardTitle("Selected Claim Certificate & Source Call Ranges")
+                    CardDescription(
+                        "Stored ledger arguments, returned values, and dedicated sub-range charts for the selected claim."
+                    )
+                with CardContent():
+                    for idx, cr in enumerate(claim_results):
+                        cond_cls = If if idx == 0 else Elif
+                        status_str = str(cr.get("status", "mismatch"))
+                        src_list = cr.get("source_calls") if isinstance(cr.get("source_calls"), list) else []
+                        with cond_cls(f"selected_claim == {idx}"):
+                            with Column(gap=4):
+                                with Row(gap=2, align="center", justify="between"):
+                                    Text(
+                                        f"Claim #{idx + 1}  |  value={cr.get('value')}  |  how={cr.get('how')}",
+                                        code=True,
+                                    )
+                                    with Row(gap=2):
+                                        Badge(status_str, variant=_status_badge_variant(status_str))
+                                        if status_str == "mismatch" and cr.get("recomputed") is not None:
+                                            Badge(
+                                                f"recomputed: {cr.get('recomputed')}",
+                                                variant="destructive",
+                                            )
+
+                                if cr.get("error"):
+                                    with Alert(variant="warning"):
+                                        AlertTitle("Verification Detail")
+                                        AlertDescription(str(cr["error"]))
+
+                                for raw_cid in src_list:
+                                    try:
+                                        cid_int = int(raw_cid)
+                                        entry = active_ledger.get_call(sid, cid_int)
+                                    except (TypeError, ValueError):
+                                        cid_int = -1
+                                        entry = None
+
+                                    if entry is None:
+                                        with Alert(variant="warning"):
+                                            AlertTitle(f"Source Call #{raw_cid}")
+                                            AlertDescription(
+                                                f"Call #{raw_cid} is not present in session '{sid}' ledger."
+                                            )
+                                        continue
+
+                                    ret_dict = entry.get("returned") or {}
+                                    op_str = str(entry.get("op", "—"))
+                                    call_t0 = entry.get("t_start")
+                                    call_t1 = entry.get("t_end")
+                                    call_thresh = entry.get("threshold")
+                                    call_count = ret_dict.get("count")
+                                    returned_str = _format_returned_value(ret_dict)
+
+                                    with Card(css_class=card_cls):
+                                        with CardHeader():
+                                            with Row(gap=2, align="center", justify="between"):
+                                                CardTitle(f"Call #{entry['call_id']} · op={op_str}")
+                                                Badge(returned_str, variant="outline")
+                                        with CardContent():
+                                            with Column(gap=3):
+                                                with Table():
+                                                    with TableHeader():
+                                                        with TableRow():
+                                                            TableHead("Call ID")
+                                                            TableHead("Op")
+                                                            TableHead("t_start")
+                                                            TableHead("t_end")
+                                                            TableHead("Threshold")
+                                                            TableHead("Count")
+                                                            TableHead("Returned Value")
+                                                    with TableBody():
+                                                        with TableRow():
+                                                            with TableCell():
+                                                                Text(f"#{entry['call_id']}", code=True)
+                                                            with TableCell():
+                                                                Text(op_str, code=True)
+                                                            with TableCell():
+                                                                Text(
+                                                                    str(call_t0) if call_t0 is not None else "None",
+                                                                    code=True,
+                                                                )
+                                                            with TableCell():
+                                                                Text(
+                                                                    str(call_t1) if call_t1 is not None else "None",
+                                                                    code=True,
+                                                                )
+                                                            with TableCell():
+                                                                Text(
+                                                                    str(call_thresh)
+                                                                    if call_thresh is not None
+                                                                    else "None",
+                                                                    code=True,
+                                                                )
+                                                            with TableCell():
+                                                                Text(
+                                                                    str(call_count)
+                                                                    if call_count is not None
+                                                                    else "—",
+                                                                    code=True,
+                                                                )
+                                                            with TableCell():
+                                                                Text(returned_str, code=True)
+
+                                                # Second chart of just [t_start, t_end] under the certificate
+                                                sub_ts, sub_vals = _slice_stream_range(
+                                                    timestamps, values, call_t0, call_t1
+                                                )
+                                                sub_rows = _downsample_chart_rows(
+                                                    sub_ts, sub_vals, max_points=260
+                                                )
+                                                if sub_rows:
+                                                    Muted(
+                                                        f"Query Range Slice for Call #{entry['call_id']}: "
+                                                        f"{call_t0} to {call_t1} ({len(sub_vals):,} readings in slice)",
+                                                        code=True,
+                                                    )
+                                                    LineChart(
+                                                        data=sub_rows,
+                                                        series=[
+                                                            ChartSeries(
+                                                                data_key="value",
+                                                                label=f"Call #{entry['call_id']} ({op_str})",
+                                                                color="#f59e0b",
+                                                            )
+                                                        ],
+                                                        x_axis="t",
+                                                        x_axis_label="Slice Timestamp",
+                                                        y_axis_label="Value",
+                                                        height=190,
+                                                        show_dots=False,
+                                                        show_legend=True,
+                                                        show_grid=True,
+                                                    )
+                                                else:
+                                                    Muted(
+                                                        f"No raw readings matched slice [{call_t0}, {call_t1}].",
+                                                        code=True,
+                                                    )
+
+    return PrefabApp(
+        view=view,
+        state={"selected_claim": 0},
+        title=f"Claims Ledger · {resolved_stream}",
+        mode="dark",
+        css_class="dark bg-[#0A0A0A] text-slate-100",
+        css=[CLAIMS_LEDGER_CSS],
     )
