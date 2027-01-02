@@ -16,13 +16,17 @@ Registers 10 tools:
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 from collections import OrderedDict
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware, MiddlewareContext
+from fastmcp.tools.base import ToolResult
 from prefab_ui.app import PrefabApp
 from pydantic import Field
 
@@ -101,6 +105,57 @@ mcp = FastMCP(
         "and visualize results with render_adaptive_dashboard."
     ),
 )
+
+_ERROR_PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,}:")
+
+
+def _is_structured_error_result(result: ToolResult) -> bool:
+    """Return True when a FastMCP ToolResult carries a structured error dict or coded error string."""
+    if result.is_error:
+        return True
+    sc = result.structured_content
+    unwrapped = sc["result"] if isinstance(sc, dict) and set(sc.keys()) == {"result"} else sc
+    if isinstance(unwrapped, dict) and bool(unwrapped.get("error")):
+        return True
+    if isinstance(unwrapped, str) and bool(_ERROR_PREFIX_RE.match(unwrapped.strip())):
+        return True
+    if sc is None and result.content:
+        for block in result.content:
+            txt = getattr(block, "text", None)
+            if not isinstance(txt, str):
+                continue
+            stripped = txt.strip()
+            if _ERROR_PREFIX_RE.match(stripped):
+                return True
+            try:
+                parsed = json.loads(stripped)
+            except Exception:
+                continue
+            if isinstance(parsed, dict) and bool(parsed.get("error")):
+                return True
+    return False
+
+
+class StructuredErrorFlagMiddleware(Middleware):
+    """Flag every structured-error tool response with MCP `isError=True` while preserving its body."""
+
+    async def on_call_tool(
+        self,
+        context: MiddlewareContext[Any],
+        call_next: Any,
+    ) -> ToolResult:
+        result = await call_next(context)
+        if isinstance(result, ToolResult) and not result.is_error and _is_structured_error_result(result):
+            return ToolResult(
+                content=result.content,
+                structured_content=result.structured_content,
+                meta=result.meta,
+                is_error=True,
+            )
+        return result
+
+
+mcp.add_middleware(StructuredErrorFlagMiddleware())
 
 
 def _cache_full_benchmark(full_result: dict[str, Any]) -> str:

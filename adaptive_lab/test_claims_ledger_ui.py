@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastmcp import Client
 from fastmcp.cli.apps_dev import _model_from_schema
 from fastmcp.exceptions import ToolError
 from prefab_ui.app import PrefabApp
@@ -536,5 +537,92 @@ def test_unknown_stream_error_includes_suggestions_and_list_streams_next_step() 
         assert isinstance(suggestions, list) and 1 <= len(suggestions) <= 10
         assert bench_nab.DEFAULT_NAB_STREAM in suggestions
         assert "call list_streams" in str(res.get("next_step", "")).lower()
+
+
+def test_structured_error_tools_flag_mcp_is_error_with_body_intact(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Over fastmcp.Client, every structured-error tool call sets MCP isError=True while keeping code/message/next-step."""
+    _require_nab_available()
+    bad_stream = "realTraffic/occupancy_t4099.csv"
+
+    async def _run() -> None:
+        async with Client(server.mcp) as client:
+            # 1. Unknown stream via exact_aggregate -> MCP isError=True AND structured body preserved
+            res = await client.call_tool(
+                "exact_aggregate",
+                {"op": "median", "stream": bad_stream, "session_id": "mcp_is_error_test"},
+                raise_on_error=False,
+            )
+            assert res.is_error is True
+            body = res.structured_content
+            assert isinstance(body, dict)
+            assert body["error"] == "UNKNOWN_STREAM"
+            assert body.get("message")
+            assert "call list_streams" in str(body.get("next_step", "")).lower()
+            assert bench_nab.DEFAULT_NAB_STREAM in (body.get("suggestions") or [])
+
+            # Also confirm wire-level MCP CallToolResult.isError is True
+            wire_res = await client.call_tool_mcp(
+                "exact_aggregate",
+                {"op": "median", "stream": bad_stream, "session_id": "mcp_is_error_test"},
+            )
+            assert wire_res.model_dump(by_alias=True)["isError"] is True
+
+            # Default raise_on_error=True raises ToolError carrying the same error details
+            with pytest.raises(ToolError) as exc_info:
+                await client.call_tool(
+                    "exact_aggregate",
+                    {"op": "median", "stream": bad_stream, "session_id": "mcp_is_error_test"},
+                )
+            assert "UNKNOWN_STREAM" in str(exc_info.value)
+            assert "list_streams" in str(exc_info.value)
+
+            # 2. String-coded structured errors (fetch_and_benchmark_stream & reader manage_filter_profiles)
+            bad_fetch = await client.call_tool(
+                "fetch_and_benchmark_stream",
+                {"source_url": "ftp://not-allowed.local/data.csv"},
+                raise_on_error=False,
+            )
+            assert bad_fetch.is_error is True
+            fetch_txt = "\n".join(getattr(b, "text", "") for b in bad_fetch.content)
+            assert "FETCH_ERROR:" in fetch_txt
+            assert "Next step:" in fetch_txt
+
+            monkeypatch.setattr(server, "_SERVER_ROLE_OVERRIDE", None)
+            monkeypatch.setenv(server.ROLE_ENV_VAR, "reader")
+            refused = await client.call_tool(
+                "manage_filter_profiles",
+                {"action": "delete", "profile_id": "nonexistent_mcp_err"},
+                raise_on_error=False,
+            )
+            assert refused.is_error is True
+            refused_txt = "\n".join(getattr(b, "text", "") for b in refused.content)
+            assert "PERMISSION_DENIED:" in refused_txt
+            assert "Next step:" in refused_txt
+
+            # 3. Valid call still succeeds with is_error=False
+            ok_list = await client.call_tool("list_streams", {}, raise_on_error=False)
+            assert ok_list.is_error is False
+            assert isinstance(ok_list.structured_content, dict)
+            assert ok_list.structured_content["count"] > 0
+
+            # 4. Missing NAB_DIR on list_streams and app=True render_claims_demo -> is_error=True with body intact
+            missing_dir = tmp_path / "missing_nab_mcp_err"
+            monkeypatch.setenv(bench_nab.NAB_DIR_ENV_VAR, str(missing_dir))
+            for tool_name, args in (
+                ("list_streams", {}),
+                ("render_claims_demo", {"case": "A"}),
+            ):
+                err_res = await client.call_tool(tool_name, args, raise_on_error=False)
+                assert err_res.is_error is True
+                assert isinstance(err_res.structured_content, dict)
+                assert err_res.structured_content["error"] == "NAB_DATA_NOT_FOUND"
+                assert bench_nab.NAB_DIR_ENV_VAR in str(err_res.structured_content.get("how_to_set", ""))
+
+    asyncio.run(_run())
+    server._CALL_LEDGER.clear("mcp_is_error_test")
+
 
 

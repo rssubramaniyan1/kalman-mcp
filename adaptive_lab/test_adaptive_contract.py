@@ -1068,3 +1068,53 @@ def test_classifier_unseen_storm_with_embedded_shift() -> None:
     assert "STORM+DRIFT" in res["compact_packet"]
 
 
+def test_concurrent_profile_saves_preserve_all_20_profiles_and_valid_json(tmp_path: Path) -> None:
+    """20 parallel profile saves use exclusive locking + atomic temp-file replace with zero lost updates or corruption."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    store_file = tmp_path / "profiles.json"
+    n_workers = 20
+    barrier = threading.Barrier(n_workers)
+
+    def _save_one(idx: int) -> dict | str:
+        pid = f"concurrent_prof_{idx:02d}"
+        payload = {
+            "source_url": f"preset:worker_{idx:02d}",
+            "base_q": round(0.01 * (idx + 1), 4),
+            "r": 1.0,
+            "worker_index": idx,
+        }
+        barrier.wait(timeout=10.0)
+        return storage.manage_profile(
+            action="create",
+            profile_id=pid,
+            payload=payload,
+            caller_role="editor",
+            approved=True,
+            store_path=store_file,
+        )
+
+    with ThreadPoolExecutor(max_workers=n_workers) as pool:
+        results = list(pool.map(_save_one, range(n_workers)))
+
+    for idx, res in enumerate(results):
+        assert isinstance(res, dict) and res.get("ok") is True, f"Worker {idx} failed: {res!r}"
+
+    # Disk file must be valid JSON containing all 20 profiles intact
+    raw = store_file.read_text(encoding="utf-8")
+    parsed = json.loads(raw)
+    assert isinstance(parsed, dict)
+    expected_ids = {f"concurrent_prof_{i:02d}" for i in range(n_workers)}
+    assert set(parsed.keys()) == expected_ids
+    for i in range(n_workers):
+        rec = parsed[f"concurrent_prof_{i:02d}"]
+        assert rec["profile_id"] == f"concurrent_prof_{i:02d}"
+        assert rec["worker_index"] == i
+
+    # No stray temp files left in the folder
+    leftover_tmps = list(tmp_path.glob("*.tmp"))
+    assert leftover_tmps == []
+
+
+
